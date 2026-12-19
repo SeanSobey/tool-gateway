@@ -1,0 +1,512 @@
+# Sample commands for the sqlcmd pack and what the gateway must do with each.
+# `args` is what the agent typed after `tg sqlcmd`. Hosts and databases are
+# invented. Every accepted list starts with the flags the gateway adds
+# (D101), never with a word.
+schema: tg-pack-tests/v0
+pack: sqlcmd
+grammar: grammar/1.x.yaml
+
+cases:
+  # Accepted forms.
+  - name: short flags, as the native sqlcmd takes them
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT TOP 5 * FROM dbo.T"]
+    expect: accept
+    command: query
+    target: { kind: server, value: sql1.example.test }
+    secondary_target: { kind: database, value: AppDb }
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --server, sql1.example.test, --database-name, AppDb, --query, "SELECT TOP 5 * FROM dbo.T"]
+
+  - name: long flags in another order
+    args: [--query, "SELECT name FROM sys.tables", --database-name, ops-work, --server, sql1.example.test]
+    expect: accept
+    target: { kind: server, value: sql1.example.test }
+    secondary_target: { kind: database, value: ops-work }
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --server, sql1.example.test, --database-name, ops-work, --query, "SELECT name FROM sys.tables"]
+
+  - name: flag=value form
+    args: [--server=sql1.example.test, --database-name=AppDb, "--query=SELECT 1"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --server, sql1.example.test, --database-name, AppDb, --query, "SELECT 1"]
+
+  - name: output and time flags, in grammar order
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -w, "200", -h, "-1", -s, "|", -W, --vertical, -t, "30", -l, "15", -b, -y, "0", -Y, "100", --ascii]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --server, sql1.example.test, --database-name, AppDb, --query, "SELECT 1", --trim-spaces, --column-separator, "|", --headers=-1, --variable-type-width, "0", --fixed-type-width, "100", --screen-width, "200", --ascii, --vertical, --query-timeout, "30", --login-timeOut, "15", --exit-on-error]
+
+  - name: a query that looks like a flag stays a value, joined to its flag
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "--input-file=x.sql"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --server, sql1.example.test, --database-name, AppDb, --query=--input-file=x.sql]
+
+  - name: a query that starts with a SQL comment is joined to its flag
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "-- note; SELECT 1"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --server, sql1.example.test, --database-name, AppDb, "--query=-- note; SELECT 1"]
+
+  - name: a colon, an exclamation mark or a command word later in the query is SQL
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT ':!! calc' AS a, 'EXIT' AS [on] WHERE 1 != 2"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --server, sql1.example.test, --database-name, AppDb, --query, "SELECT ':!! calc' AS a, 'EXIT' AS [on] WHERE 1 != 2"]
+
+  - name: a first word that only starts like a command is SQL
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "EXECUTE sp_who"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --server, sql1.example.test, --database-name, AppDb, --query, "EXECUTE sp_who"]
+
+  - name: right-to-left letters in a query are accepted
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT N'\u05E9\u05DC\u05D5\u05DD'"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --server, sql1.example.test, --database-name, AppDb, --query, "SELECT N'\u05E9\u05DC\u05D5\u05DD'"]
+
+  # sqlcmd's own commands inside the query (refused_start).
+  - name: ":!! runs a program"
+    args: [-S, sql1.example.test, -d, AppDb, -Q, ":!! calc"]
+    expect: refuse
+    reason: bad_format
+  - name: ":!! after leading spaces"
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "   :!! calc"]
+    expect: refuse
+    reason: bad_format
+  - name: "!! without the colon"
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "!! calc"]
+    expect: refuse
+    reason: bad_format
+  - name: ":r reads a local file"
+    args: [-S, sql1.example.test, -d, AppDb, -Q, ":r C:\\temp\\x.sql"]
+    expect: refuse
+    reason: bad_format
+  - name: ":connect switches the server"
+    args: [-S, sql1.example.test, -d, AppDb, -Q, ":connect other.example.test"]
+    expect: refuse
+    reason: bad_format
+  - name: ":setvar sets a variable"
+    args: [-S, sql1.example.test, -d, AppDb, -Q, ":setvar SQLCMDINI x.sql"]
+    expect: refuse
+    reason: bad_format
+  - name: ":out writes a local file"
+    args: [-S, sql1.example.test, -d, AppDb, -Q, ":OUT out.txt"]
+    expect: refuse
+    reason: bad_format
+  - name: ED starts an editor
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "ED"]
+    expect: refuse
+    reason: bad_format
+  - name: EXIT with a query, after a space
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "exit (SELECT 1)"]
+    expect: refuse
+    reason: bad_format
+  - name: EXIT in mixed case after spaces
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "  ExIt"]
+    expect: refuse
+    reason: bad_format
+  - name: QUIT
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "quit"]
+    expect: refuse
+    reason: bad_format
+  - name: RESET
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "Reset"]
+    expect: refuse
+    reason: bad_format
+  - name: ON ERROR
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "on error ignore"]
+    expect: refuse
+    reason: bad_format
+  - name: EXIT with a query in brackets, no space
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "EXIT(SELECT 1)"]
+    expect: refuse
+    reason: bad_format
+  - name: EXIT with empty brackets
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "exit()"]
+    expect: refuse
+    reason: bad_format
+  - name: QUIT followed by a semicolon
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "QUIT;"]
+    expect: refuse
+    reason: bad_format
+  - name: a word that only starts like ED is SQL
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "EDITION_X"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --server, sql1.example.test, --database-name, AppDb, --query, "EDITION_X"]
+  - name: GO is not refused; in -Q text it ends the one batch
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "GO 5"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --server, sql1.example.test, --database-name, AppDb, --query, "GO 5"]
+  - name: a command on a second line is refused as a control character
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1\n:!! calc"]
+    expect: refuse
+    reason: bad_format
+  - name: a tab before a command is a control character
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "\tEXIT"]
+    expect: refuse
+    reason: bad_format
+  - name: a carriage return in a query
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1\r:!! calc"]
+    expect: refuse
+    reason: bad_format
+
+  # The flags the gateway adds (D101): never given, nor undone.
+  - name: -x is added by the gateway
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -x]
+    expect: refuse
+    reason: forbidden_flag
+  - name: --disable-variable-substitution is added by the gateway
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", --disable-variable-substitution]
+    expect: refuse
+    reason: forbidden_flag
+  - name: -K ReadWrite would override the read-only intent
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -K, ReadWrite]
+    expect: refuse
+    reason: forbidden_flag
+  - name: --application-intent=ReadWrite would override the read-only intent
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", --application-intent=ReadWrite]
+    expect: refuse
+    reason: forbidden_flag
+  - name: -X, which would turn off the login's variables
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -X]
+    expect: refuse
+    reason: forbidden_flag
+  - name: -r takes an optional argument
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -r, "1"]
+    expect: refuse
+    reason: forbidden_flag
+  - name: -k takes an optional argument
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -k]
+    expect: refuse
+    reason: forbidden_flag
+  - name: -N takes an optional argument
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -N, "true"]
+    expect: refuse
+    reason: forbidden_flag
+
+  # D140: the connection's encrypt setting. default adds no flag; mandatory,
+  # strict, optional and disable add --encrypt-connection=<value>, go-sqlcmd's
+  # own value as it is, right after the fixed added flags. The caller can
+  # never give the flag, in any form, whatever the connection's setting.
+  - name: encrypt default adds no flag
+    settings: { encrypt: default }
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --server, sql1.example.test, --database-name, AppDb, --query, "SELECT 1"]
+  - name: encrypt mandatory adds the flag joined to its value
+    settings: { encrypt: mandatory }
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --encrypt-connection=mandatory, --server, sql1.example.test, --database-name, AppDb, --query, "SELECT 1"]
+  - name: encrypt strict adds the flag joined to its value
+    settings: { encrypt: strict }
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --encrypt-connection=strict, --server, sql1.example.test, --database-name, AppDb, --query, "SELECT 1"]
+  - name: -N mandatory from the caller on a connection with encrypt disable
+    settings: { encrypt: disable }
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -N, mandatory]
+    expect: refuse
+    reason: forbidden_flag
+  - name: encrypt disable adds the flag joined to its value
+    settings: { encrypt: disable }
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1"]
+    expect: accept
+    target: { kind: server, value: sql1.example.test }
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --encrypt-connection=disable, --server, sql1.example.test, --database-name, AppDb, --query, "SELECT 1"]
+  - name: encrypt optional adds the flag joined to its value
+    settings: { encrypt: optional }
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -W]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --encrypt-connection=optional, --server, sql1.example.test, --database-name, AppDb, --query, "SELECT 1", --trim-spaces]
+  - name: encrypt disable with a query that starts with a dash
+    settings: { encrypt: disable }
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "-- note; SELECT 1"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --encrypt-connection=disable, --server, sql1.example.test, --database-name, AppDb, "--query=-- note; SELECT 1"]
+  - name: -N from the caller on a connection with encrypt disable
+    settings: { encrypt: disable }
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -N, disable]
+    expect: refuse
+    reason: forbidden_flag
+  - name: --encrypt-connection from the caller
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", --encrypt-connection, disable]
+    expect: refuse
+    reason: forbidden_flag
+  - name: --encrypt-connection=strict from the caller on a connection with encrypt optional
+    settings: { encrypt: optional }
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", --encrypt-connection=strict]
+    expect: refuse
+    reason: forbidden_flag
+  - name: bare -N from the caller
+    args: [-N, -S, sql1.example.test, -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: forbidden_flag
+  - name: the flag hidden in the query stays a value
+    settings: { encrypt: disable }
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "--encrypt-connection=strict"]
+    expect: accept
+    backend_args: [--disable-variable-substitution, --application-intent, ReadOnly, --encrypt-connection=disable, --server, sql1.example.test, --database-name, AppDb, --query=--encrypt-connection=strict]
+
+  # Forbidden flags.
+  - name: an input file
+    args: [-S, sql1.example.test, -d, AppDb, -i, x.sql]
+    expect: refuse
+    reason: forbidden_flag
+  - name: an output file
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -o, out.txt]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a trace file
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", --trace-file, t.log]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a certificate file
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -J, cert.pem]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a scripting variable
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -v, "SQLCMDINI=x.sql"]
+    expect: refuse
+    reason: forbidden_flag
+  - name: another batch terminator
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -c, STOP]
+    expect: refuse
+    reason: forbidden_flag
+  - name: an interactive initial query
+    args: [-S, sql1.example.test, -d, AppDb, -q, "SELECT 1"]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a user name
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -U, sa]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a password in the argument list
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -P, invented-pass]
+    expect: refuse
+    reason: forbidden_flag
+  - name: Windows authentication
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -E]
+    expect: refuse
+    reason: forbidden_flag
+  - name: Entra sign-in
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -G]
+    expect: refuse
+    reason: forbidden_flag
+  - name: an authentication method
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", --authentication-method, ActiveDirectoryDefault]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a password change
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -z, new-pass]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a password change and exit
+    args: [-S, sql1.example.test, -d, AppDb, -Z, new-pass]
+    expect: refuse
+    reason: forbidden_flag
+  - name: another server name
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", --server-name, other.example.test]
+    expect: refuse
+    reason: forbidden_flag
+  - name: listing the network's servers
+    args: [-L]
+    expect: refuse
+    reason: forbidden_flag
+  - name: the dedicated admin connection
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -A]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a workstation name
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -H, ws1]
+    expect: refuse
+    reason: forbidden_flag
+  - name: another host name for the certificate check
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -F, other.example.test]
+    expect: refuse
+    reason: forbidden_flag
+  - name: another host name for the certificate check, long form
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", --host-name-in-certificate=other.example.test]
+    expect: refuse
+    reason: forbidden_flag
+  - name: listing the network's servers, long form with a value
+    args: [--list-servers, c]
+    expect: refuse
+    reason: forbidden_flag
+  - name: --disable-cmd-and-warn, long form
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", --disable-cmd-and-warn=1]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a flag outside the grammar
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -C]
+    expect: refuse
+    reason: unknown_flag
+
+  # The server: a lower-case host name and nothing else.
+  - name: a protocol prefix
+    args: [-S, "tcp:sql1.example.test", -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a port after a comma
+    args: [-S, "sql1.example.test,1433", -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a port after a colon
+    args: [-S, "sql1.example.test:1433", -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a named instance
+    args: [-S, "sql1.example.test\\SQL2019", -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a named pipe
+    args: [-S, "np:\\\\sql1\\pipe\\sql\\query", -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: LocalDB
+    args: [-S, "(localdb)\\MSSQLLocalDB", -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a URL
+    args: [-S, "sqlserver://sql1.example.test", -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a user name in the host
+    args: [-S, "sa@sql1.example.test", -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a host in capitals
+    args: [-S, SQL1.example.test, -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a host that looks like a flag
+    args: [-S, "-sql1", -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: the local machine as a dot
+    args: [-S, ".", -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a directional mark in the host
+    args: [-S, "sql1\u200F.example.test", -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+
+  # The database: a name and nothing else.
+  - name: a connection string in the database
+    args: [-S, sql1.example.test, -d, "AppDb;Server=other.example.test", -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a space in the database
+    args: [-S, sql1.example.test, -d, "Lab Db", -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a quote in the database
+    args: [-S, sql1.example.test, -d, "AppDb'--", -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: brackets in the database
+    args: [-S, sql1.example.test, -d, "[AppDb]", -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a database that looks like a flag
+    args: [-S, sql1.example.test, -d, "-AppDb", -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a database longer than 128 characters
+    args: [-S, sql1.example.test, -d, "a123456789b123456789c123456789d123456789e123456789f123456789g123456789h123456789i123456789j123456789k123456789l123456789m1234567890", -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: an isolate in the database
+    args: [-S, sql1.example.test, -d, "Lab\u2066Db", -Q, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+
+  # What must be there.
+  - name: no query
+    args: [-S, sql1.example.test, -d, AppDb]
+    expect: refuse
+    reason: missing_argument
+  - name: no server, so sqlcmd would use SQLCMDSERVER alone
+    args: [-d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: target_missing
+  - name: no database, so the login's default database
+    args: [-S, sql1.example.test, -Q, "SELECT 1"]
+    expect: refuse
+    reason: target_missing
+  - name: nothing at all
+    args: []
+    expect: refuse
+    reason: missing_argument
+  - name: a flag with no value
+    args: [-S, sql1.example.test, -d, AppDb, -Q]
+    expect: refuse
+    reason: missing_argument
+
+  # Words: there is no command word, and no positional argument.
+  - name: the command's name typed as a word
+    args: [query, -S, sql1.example.test, -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: unknown_command
+  - name: a modern sqlcmd subcommand
+    args: [config, view]
+    expect: refuse
+    reason: unknown_command
+  - name: a container install
+    args: [create, mssql, --accept-eula]
+    expect: refuse
+    reason: unknown_command
+  - name: a positional after the flags
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", extra]
+    expect: refuse
+    reason: unexpected_argument
+  - name: double dash does not open a way past the grammar
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", --, -i, x.sql]
+    expect: refuse
+    reason: unexpected_argument
+  - name: double dash first
+    args: [--, -Q, "SELECT 1"]
+    expect: refuse
+    reason: unexpected_argument
+
+  # Flag styles sqlcmd's own parser takes but tg does not.
+  - name: a query given twice
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -Q, "SELECT 2"]
+    expect: refuse
+    reason: repeated_flag
+  - name: bundled short flags
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -Wb]
+    expect: refuse
+    reason: unknown_flag
+  - name: an attached short value
+    args: [-Ssql1.example.test, -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: unknown_flag
+  - name: a short flag with =
+    args: ["-S=sql1.example.test", -d, AppDb, -Q, "SELECT 1"]
+    expect: refuse
+    reason: unknown_flag
+
+  # Bounds.
+  - name: a screen width below 9
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -w, "8"]
+    expect: refuse
+    reason: out_of_range
+  - name: headers below -1
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -h, "-2"]
+    expect: refuse
+    reason: out_of_range
+  - name: a separator of two characters
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -s, "||"]
+    expect: refuse
+    reason: out_of_range
+  - name: a type width above 8000
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1", -y, "9000"]
+    expect: refuse
+    reason: out_of_range
+
+  # D95: an invisible bidirectional formatting character is refused in any
+  # value, the free-form query included.
+  - name: a right-to-left override in a query
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "SELECT 1 WHERE 'a\u202Eb' = 'x'"]
+    expect: refuse
+    reason: bad_format
+  - name: a left-to-right mark before a command
+    args: [-S, sql1.example.test, -d, AppDb, -Q, "\u200E:!! calc"]
+    expect: refuse
+    reason: bad_format

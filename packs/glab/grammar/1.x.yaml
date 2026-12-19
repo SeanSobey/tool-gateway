@@ -1,0 +1,718 @@
+# Grammar for glab 1.x. Format: docs/pack-format.md (tg-grammar/v0).
+# Hand-written from `glab <command> --help` on glab 1.115.0.
+# repo list, ci list, ci get and ci trace (D137) are written from
+# glab's own docs at tag v1.115.0, docs/source/repo/list.md, ci/list.md,
+# ci/get.md and ci/trace.md, fetched read-only through the GitLab files API,
+# and checked against internal/commands/ci/list/list.go, ci/get/get.go and
+# ci/trace/trace.go at the same tag.
+# repo tree, repo file and repo search-code (D138) have no glab
+# command: each runs one fixed glab api GET endpoint from a backend
+# template (docs/pack-format.md section 14), checked against glab's
+# internal/commands/api/api.go and http.go at tag v1.115.0 and GitLab's
+# REST API docs (doc/api/repositories.md, repository_files.md, search.md).
+# `glab api` itself stays out: every other form of it is refused.
+# mr create (D146 to D149, D151), the first
+# write, is written from glab's own source at tag v1.115.0, fetched
+# read-only from gitlab.com (gitlab-org/cli):
+# internal/commands/mr/create/mr_create.go and docs/source/mr/create.md, with
+# internal/cmdutils/cmdutils.go and description_file.go,
+# internal/commands/mr/mrutils/mrutils.go, internal/glrepo/repo.go and
+# internal/recovery/recovery.go.
+# mr diff, mr note list, mr approvers, release list, release view,
+# label list and ci list's --updated-after and --updated-before (D156)
+# are written from glab's own source at tag v1.115.0, fetched
+# read-only from gitlab.com (gitlab-org/cli); repo commits, repo commit,
+# repo commit-diff, repo compare, repo commit-mrs, ci test-summary and
+# ci test-report are backend templates (D138, D156) on GitLab's REST API.
+# Only what is listed here is accepted. Everything else is refused.
+schema: tg-grammar/v0
+pack: glab
+versions: ">=1.115.0 <2.0.0"
+
+# Flags shared by several commands. A command pulls them in by name under `use`.
+shared_flags:
+  repo:
+    long: --repo
+    short: -R
+    type: string
+    # v0 accepts the path form only. glab also takes a full URL, which could
+    # name another host, so URLs are refused until they can be checked.
+    format: project-path
+    target: repository
+  group:
+    long: --group
+    short: -g
+    type: string
+    format: group-path
+    target: group
+  output:
+    long: --output
+    short: -F
+    type: enum
+    values: [text, json]
+  jq:
+    long: --jq
+    type: string
+    max_length: 500
+  page:
+    long: --page
+    short: -p
+    type: int
+    min: 1
+  per_page:
+    long: --per-page
+    short: -P
+    type: int
+    min: 1
+    max: 100
+
+commands:
+  - path: mr list
+    summary: List merge requests in a project or group.
+    operation: read
+    risk: low
+    target:
+      required: true
+      # Tried in order. A hint comes from the client and is checked like a flag.
+      from: [flag:repo, flag:group, hint:git_remote]
+    use: [repo, group, output, jq, page, per_page]
+    flags:
+      - { long: --all, short: -A, type: bool }
+      - { long: --assignee, short: -a, type: string, repeatable: true }
+      - { long: --author, type: string }
+      - { long: --closed, short: -c, type: bool }
+      - { long: --created-after, type: date }
+      - { long: --created-before, type: date }
+      - { long: --deployed-after, type: date }
+      - { long: --deployed-before, type: date }
+      - { long: --draft, short: -d, type: bool }
+      - { long: --environment, type: string }
+      - { long: --label, short: -l, type: string, repeatable: true }
+      - { long: --merged, short: -M, type: bool }
+      - { long: --milestone, short: -m, type: string }
+      - { long: --not-draft, type: bool }
+      - { long: --not-label, type: string, repeatable: true }
+      - long: --order
+        short: -o
+        type: enum
+        values: [created_at, updated_at, merged_at, title, priority, label_priority, milestone_due, popularity]
+      - { long: --reviewer, short: -r, type: string, repeatable: true }
+      - { long: --search, type: string, max_length: 200 }
+      - { long: --sort, short: -S, type: enum, values: [asc, desc] }
+      - { long: --source-branch, short: -s, type: string }
+      - { long: --target-branch, short: -t, type: string }
+
+  - path: mr view
+    summary: Show one merge request, optionally with its comments.
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      - name: id_or_branch
+        type: string
+        required: false
+        # glab reads this value first as a merge request URL, with or without
+        # a scheme, and the URL's project and host replace --repo
+        # (mrutils.go, resolveMRTarget, at v1.115.0). mr-ref takes only an
+        # iid (42, !42) or a branch name, so the project is always --repo's.
+        format: mr-ref
+        # With no argument glab uses the current branch, which only exists on
+        # the caller's machine. The client's branch hint fills it in, and is
+        # checked against mr-ref like a typed value.
+        default_from: hint:git_branch
+    use: [repo, output, jq, page, per_page]
+    flags:
+      - { long: --comments, short: -c, type: bool }
+      - { long: --resolved, type: bool }
+      - { long: --unresolved, type: bool }
+      - { long: --system-logs, short: -s, type: bool }
+      - long: --web
+        short: -w
+        type: bool
+        forbidden: Opens a browser.
+
+  # D156: more merge request reads, from glab's own source at tag v1.115.0
+  # (internal/commands/mr/diff/diff.go, mr/note/mr_note_list.go,
+  # mr/approvers/mr_approvers.go). Each finds its
+  # merge request with mrutils.MRFromArgs, as mr view does, so each argument
+  # is an mr-ref (an iid or a branch, never a URL, a host or OWNER:branch),
+  # typed or from the client's branch hint: with no argument glab would use
+  # the branch of its own working folder, not the caller's.
+  #
+  # The diff of a merge request may hold secrets committed in it; it can be
+  # large (the pack's 1 MB output limit, exit 122). glab refuses --repo with
+  # no argument (diff.go, validate), and the gateway always passes --repo, so
+  # the argument is always there. --color is refused: glab writes no colour
+  # without a terminal, and --color=always would add escapes.
+  - path: mr diff
+    summary: Show the changes of one merge request as a diff.
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      - name: id_or_branch
+        type: string
+        required: false
+        format: mr-ref
+        default_from: hint:git_branch
+    use: [repo]
+    flags:
+      - { long: --raw, type: bool }
+      - long: --color
+        type: string
+        forbidden: Colour is off without a terminal; --color=always would add escape sequences to the output.
+
+  # The discussions (comments) of a merge request, with the discussion ids
+  # mr note create --reply would take. Comments may quote code.
+  - path: mr note list
+    summary: List the discussions (comments) of one merge request.
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      - name: id_or_branch
+        type: string
+        required: false
+        format: mr-ref
+        default_from: hint:git_branch
+    use: [repo, output, jq]
+    flags:
+      - { long: --type, short: -t, type: enum, values: [all, general, diff, system] }
+      - { long: --state, type: enum, values: [all, resolved, unresolved] }
+      # Only the diff notes on this file of the merge request.
+      - { long: --file, type: string, format: repo-path }
+
+  - path: mr approvers
+    summary: List the users and groups eligible to approve one merge request.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      - name: id_or_branch
+        type: string
+        required: false
+        format: mr-ref
+        default_from: hint:git_branch
+    use: [repo, output, jq]
+
+  # `mr issues` is left out on purpose: it lists the issues the merge request
+  # closes in any project the login can read, so the whitelist cannot bound it.
+
+  # The first write (D146 to D149). It runs only when the core's write class
+  # lets it through: glab in config.yaml's writes.enabled, an allow rule that
+  # names "mr create" exactly at every layer, a write whitelist entry
+  # (--access write) for the project at the platform and the tenant, and the
+  # tenant's enable, with a reason (docs/pack-format.md section 16). glab
+  # needs a token with the api scope for it (read_api is not enough).
+  #
+  # The head project: with no --head and no GITLAB_HEAD_REPO, glab takes it
+  # from the git remotes of its working folder (mr_create.go, PreRun) and
+  # creates the merge request there. The gateway adds --head, a copy of the
+  # checked --repo, and GITLAB_HEAD_REPO is in the pack's never list, so the
+  # head project is always the whitelisted one. It adds --yes too (glab
+  # submits without asking when it has no terminal; --yes says so).
+  #
+  # Every other flag of glab mr create is left out of the grammar, so it is
+  # refused (unknown_flag): --push, --fill (-f) and --fill-commit-body run
+  # git in the working folder; --web (-w) opens a browser; --description-file
+  # reads a file or standard input (D148); --template reads the working
+  # folder's templates; --recover replays a recovery file; --auto-merge
+  # merges (tg offers no merge, D147); --related-issue (-i) and
+  # --copy-issue-labels work from an issue, which may be a URL;
+  # --create-source-branch is a second write; --remove-source-branch and
+  # --squash-before-merge mean something only as =false, which the rebuilt
+  # list would drop; --allow-collaboration is for forks, and the head is the
+  # repo; --no-editor, --signoff and --wip shape prompts and templates
+  # (--draft is the draft flag); the hidden --target-project names another
+  # project. glab's alias `mr new` is not a command here.
+  #
+  # --title is required (glab needs it, or --fill, without a terminal) and
+  # logged in clear; --draft makes glab put "Draft: " before it. The
+  # description (D149) is content: line feeds and tabs kept, at most 8,192
+  # bytes, logged as a byte count and a digest; a lone "-" (glab opens an
+  # editor) and a line that starts with "/" (a GitLab quick action, such as
+  # /merge) are refused. --source-branch is required (else glab takes the
+  # working folder's branch); tg never pushes, so push the branch first. Labels,
+  # assignees and reviewers are string slices in glab, which pflag splits at
+  # commas, so their formats refuse a comma: give the flag once per value.
+  # Assignees and reviewers are accepted (D149) and GitLab notifies them; at
+  # most 5 of each and 20 labels (D152, max_count).
+  - path: mr create
+    summary: Open a merge request in a whitelisted project from a branch already pushed to it (a write).
+    operation: write
+    risk: high
+    cache_seconds: 0
+    target:
+      required: true
+      # Never from a hint: a write names its project.
+      from: [flag:repo]
+    result:
+      # glab prints only the merge request's web URL when it has no terminal
+      # (mrutils.go, DisplayMR).
+      stdout_url: "/{repo}/-/merge_requests/{id}"
+      ref: "{repo}!{id}"
+      check_with: mr list
+    added_flags:
+      - { long: --head, short: -H, from: repo }
+      - { long: --yes, short: -y }
+    flags:
+      # Not the shared repo flag: a write's project may not have a dot in its
+      # first segment, which glab could read as another host (glrepo/repo.go).
+      - { long: --repo, short: -R, type: string, format: project-path-write, target: repository }
+      - { long: --title, short: -t, type: string, required: true, max_length: 255 }
+      - long: --description
+        short: -d
+        type: string
+        content: { max_bytes: 8192, refused_line_start: ["/"], refused_values: ["-"] }
+      - { long: --source-branch, short: -s, type: string, required: true, format: git-ref }
+      - { long: --target-branch, short: -b, type: string, format: git-ref }
+      # D152: at most 20 labels, 5 assignees and 5 reviewers.
+      - { long: --label, short: -l, type: string, repeatable: true, max_count: 20, format: gitlab-label }
+      - { long: --milestone, short: -m, type: string, max_length: 255 }
+      - { long: --assignee, short: -a, type: string, repeatable: true, max_count: 5, format: gitlab-username }
+      - { long: --reviewer, type: string, repeatable: true, max_count: 5, format: gitlab-username }
+      - { long: --draft, type: bool }
+
+  - path: ci status
+    summary: Show the status of the latest pipeline on a branch.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    use: [repo, output, jq]
+    flags:
+      - long: --branch
+        short: -b
+        type: string
+        default_from: hint:git_branch
+      - { long: --compact, short: -c, type: bool }
+      - long: --live
+        short: -l
+        type: bool
+        forbidden: Runs until the pipeline ends.
+      - long: --wait
+        short: -w
+        type: bool
+        forbidden: Runs until the pipeline ends.
+
+  - path: repo view
+    summary: Show a project's description and README.
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [argument:repository, hint:git_remote]
+    arguments:
+      - name: repository
+        type: string
+        required: false
+        format: project-path
+        target: repository
+    use: [output, jq]
+    flags:
+      - { long: --branch, short: -b, type: string }
+      - long: --web
+        short: -w
+        type: bool
+        forbidden: Opens a browser.
+
+  - path: repo list
+    summary: List the projects in a group.
+    operation: read
+    risk: low
+    target:
+      required: true
+      # Only a group's projects: with no group glab lists the caller's own
+      # projects, or with --all every project on the instance.
+      from: [flag:group]
+    use: [group, output, jq, page, per_page]
+    flags:
+      - long: --all
+        short: -a
+        type: bool
+        forbidden: Lists every project on the instance, not one group's.
+      # glab reads --archived=false as "leave archived projects out", but the
+      # rebuilt list drops a false bool, so that request would run as one
+      # that includes them: it would widen silently. The flag is refused in
+      # both forms until the format can pass a false bool on.
+      - long: --archived
+        type: bool
+        forbidden: "--archived=false cannot be passed on; list without it and filter the answer."
+      - { long: --include-subgroups, short: -G, type: bool }
+      - { long: --member, type: bool }
+      - long: --order
+        short: -o
+        type: enum
+        values: [id, name, path, created_at, updated_at, similarity, star_count, last_activity_at]
+      - { long: --sort, short: -s, type: enum, values: [asc, desc] }
+      - { long: --starred, type: bool }
+      - long: --user
+        short: -u
+        type: string
+        forbidden: Lists a user's projects, not one group's.
+
+  # D156: releases and labels, from glab's own source at tag v1.115.0
+  # (internal/commands/release/list/release_list.go, release/view/view.go
+  # and label/list/label_list.go).
+  - path: release list
+    summary: List the releases of a project, most recent first.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    use: [repo, output, jq, page, per_page]
+    flags:
+      # Hidden and deprecated in glab; release view <tag> shows one release.
+      - long: --tag
+        short: -t
+        type: string
+        forbidden: "Deprecated in glab: use release view <tag>."
+
+  # With no tag glab shows the project's latest release.
+  - path: release view
+    summary: Show one release of a project by its tag, or the latest release.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      - { name: tag, type: string, required: false, format: git-ref }
+    use: [repo, output, jq]
+    flags:
+      - long: --web
+        short: -w
+        type: bool
+        forbidden: Opens a browser.
+
+  # A project's labels (-R) or a group's (-g), as mr list takes either.
+  - path: label list
+    summary: List the labels of a project or group.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, flag:group, hint:git_remote]
+    use: [repo, group, output, jq, page, per_page]
+
+  # --updated-after and --updated-before (D156): glab 1.115.0 parses them
+  # only as 2006-01-02T15:04:05Z (UTC, no offset; list.go), so their format
+  # is utc-timestamp, which takes exactly that form (no fraction either),
+  # not the date type, which also takes a bare date and other offsets.
+  - path: ci list
+    summary: List the pipelines of a project.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    use: [repo, output, jq, page, per_page]
+    flags:
+      - { long: --name, short: -n, type: string, max_length: 255 }
+      - long: --order
+        short: -o
+        type: enum
+        values: [id, status, ref, updated_at, user_id]
+      - { long: --ref, short: -r, type: string, max_length: 255 }
+      - long: --scope
+        type: enum
+        values: [running, pending, finished, branches, tags]
+      - { long: --sha, type: string, max_length: 64 }
+      - { long: --sort, type: enum, values: [asc, desc] }
+      - { long: --source, type: string, max_length: 64 }
+      - long: --status
+        short: -s
+        type: enum
+        values: [running, pending, success, failed, canceled, skipped, created, manual, waiting_for_resource, preparing, scheduled]
+      - { long: --username, short: -u, type: string, max_length: 255 }
+      - { long: --yaml-errors, short: -y, type: bool }
+      - { long: --updated-after, short: -a, type: string, format: utc-timestamp }
+      - { long: --updated-before, short: -b, type: string, format: utc-timestamp }
+
+  - path: ci get
+    summary: Show one pipeline and its jobs.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    use: [repo, output, jq]
+    flags:
+      # As ci status: with no branch glab uses the current one, which only
+      # exists on the caller's machine. With --pipeline-id glab ignores it.
+      # --merge-request is left out: glab refuses it beside --branch, which
+      # is always filled.
+      - long: --branch
+        short: -b
+        type: string
+        max_length: 255
+        default_from: hint:git_branch
+      - { long: --pipeline-id, short: -p, type: int, min: 1 }
+      - { long: --status, short: -s, type: string, max_length: 40 }
+      - { long: --with-job-details, short: -d, type: bool }
+      - long: --with-variables
+        type: bool
+        forbidden: Shows the pipeline's variables, which can hold secrets.
+
+  - path: ci trace
+    summary: Show the log of one CI/CD job.
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      # With no job glab asks which one, interactively; a job name is not
+      # taken, only the job's id.
+      - name: job_id
+        type: int
+        required: true
+        min: 1
+    use: [repo]
+    flags:
+      - { long: --branch, short: -b, type: string, max_length: 255 }
+      - { long: --pipeline-id, short: -p, type: int, min: 1 }
+
+  # D138: reads through one fixed glab api GET endpoint each. The rebuilt
+  # list is `api --method GET <endpoint>` and nothing else: the project is
+  # the whitelisted --repo, encoded as group%2Fproject; every other value is
+  # typed, checked and percent-encoded once into one segment or one
+  # parameter. No glab api flag (-X, -F, -f, -H, --hostname, --paginate,
+  # --input, -i, --output) can be given: none is a flag of these commands.
+  # GitLab's own defaults apply to what is left out: the default branch for
+  # ref, 20 per page.
+  - path: repo tree
+    summary: List the files and folders of a project at a ref (GET projects/:id/repository/tree).
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      # A folder inside the repository; none lists the top.
+      - { name: path, type: string, required: false, format: repo-path }
+    use: [repo, page, per_page]
+    flags:
+      - { long: --ref, short: -r, type: string, format: git-ref }
+      - { long: --recursive, type: bool }
+    backend:
+      args: [api, --method, GET]
+      endpoint: [projects, "{repo}", repository, tree]
+      query:
+        - { name: ref, value: "{ref}" }
+        - { name: path, value: "{path}" }
+        - { name: recursive, value: "{recursive}" }
+        - { name: page, value: "{page}" }
+        - { name: per_page, value: "{per_page}" }
+
+  # A file's content may hold secrets; risk medium, not a default read.
+  - path: repo file
+    summary: Show the raw content of one file of a project at a ref (GET projects/:id/repository/files/:file_path/raw).
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      # Encoded as one segment: a/b.go is a%2Fb.go, as GitLab asks.
+      - { name: path, type: string, required: true, format: repo-path }
+    use: [repo]
+    flags:
+      - { long: --ref, short: -r, type: string, format: git-ref }
+    backend:
+      args: [api, --method, GET]
+      endpoint: [projects, "{repo}", repository, files, "{path}", raw]
+      query:
+        - { name: ref, value: "{ref}" }
+
+  # Matches show lines of the files they are in, which may hold secrets;
+  # risk medium, not a default read. The search text may use GitLab's own
+  # filters (filename:, path:, extension:), which narrow inside the project.
+  - path: repo search-code
+    summary: Search the code of a project at a ref (GET projects/:id/search with scope=blobs).
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    use: [repo, page, per_page]
+    flags:
+      - { long: --search, short: -s, type: string, required: true, max_length: 200 }
+      - { long: --ref, short: -r, type: string, format: git-ref }
+    backend:
+      args: [api, --method, GET]
+      endpoint: [projects, "{repo}", search]
+      query:
+        - { name: scope, value: blobs }
+        - { name: search, value: "{search}" }
+        - { name: ref, value: "{ref}" }
+        - { name: page, value: "{page}" }
+        - { name: per_page, value: "{per_page}" }
+
+  # D156: seven more reads through one fixed glab api GET endpoint each,
+  # with the safeguards of D138 above. Endpoints and parameters from GitLab's
+  # REST API docs (docs.gitlab.com/api/commits, api/repositories and
+  # api/pipelines, read; current GitLab, not pinned to the
+  # server's version). None of the seven paths is a glab command at v1.115.0
+  # (internal/commands/project/repo.go and ci/ci.go). Left out on purpose:
+  # the commit list's `all` (every commit of every branch; ref is ignored),
+  # `order`, `follow` and `trailers`; the commit's `stats` (GitLab's default
+  # is true); the compare's `from_project_id`, which compares from another
+  # project, and `unidiff`. A commit list and a commit carry the author's
+  # and committer's names and email addresses.
+  - path: repo commits
+    summary: List the commits of a project at a ref, newest first (GET projects/:id/repository/commits).
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    use: [repo, page, per_page]
+    flags:
+      # A branch, tag or commit; GitLab also takes a revision range here,
+      # which git-ref refuses (no "..").
+      - { long: --ref, short: -r, type: string, format: git-ref }
+      - { long: --path, type: string, format: repo-path }
+      - { long: --author, type: string, max_length: 255 }
+      # GitLab takes YYYY-MM-DDTHH:MM:SSZ.
+      - { long: --since, type: string, format: utc-timestamp }
+      - { long: --until, type: string, format: utc-timestamp }
+      - { long: --first-parent, type: bool }
+      - { long: --with-stats, type: bool }
+    backend:
+      args: [api, --method, GET]
+      endpoint: [projects, "{repo}", repository, commits]
+      query:
+        - { name: ref_name, value: "{ref}" }
+        - { name: path, value: "{path}" }
+        - { name: author, value: "{author}" }
+        - { name: since, value: "{since}" }
+        - { name: until, value: "{until}" }
+        - { name: first_parent, value: "{first-parent}" }
+        - { name: with_stats, value: "{with-stats}" }
+        - { name: page, value: "{page}" }
+        - { name: per_page, value: "{per_page}" }
+
+  # The commit is a hash, a branch or a tag (git-ref), one segment: a branch
+  # with a slash is sent as a%2Fb.
+  - path: repo commit
+    summary: Show one commit of a project (GET projects/:id/repository/commits/:sha).
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      - { name: sha, type: string, required: true, format: git-ref }
+    use: [repo]
+    backend:
+      args: [api, --method, GET]
+      endpoint: [projects, "{repo}", repository, commits, "{sha}"]
+
+  # Code may hold secrets; risk medium, not a default read.
+  - path: repo commit-diff
+    summary: Show the changes of one commit (GET projects/:id/repository/commits/:sha/diff).
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      - { name: sha, type: string, required: true, format: git-ref }
+    use: [repo, page, per_page]
+    flags:
+      - { long: --unidiff, type: bool }
+    backend:
+      args: [api, --method, GET]
+      endpoint: [projects, "{repo}", repository, commits, "{sha}", diff]
+      query:
+        - { name: unidiff, value: "{unidiff}" }
+        - { name: page, value: "{page}" }
+        - { name: per_page, value: "{per_page}" }
+
+  # Two refs of the same project: from_project_id (another project) is never
+  # sent. GitLab does not page the answer; a large one is cut at the pack's
+  # 1 MB output limit (exit 122): narrow it with repo commit-diff.
+  - path: repo compare
+    summary: Compare two branches, tags or commits of a project (GET projects/:id/repository/compare).
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    use: [repo]
+    flags:
+      - { long: --from, type: string, required: true, format: git-ref }
+      - { long: --to, type: string, required: true, format: git-ref }
+      # from..to directly, not from the merge base.
+      - { long: --straight, type: bool }
+    backend:
+      args: [api, --method, GET]
+      endpoint: [projects, "{repo}", repository, compare]
+      query:
+        - { name: from, value: "{from}" }
+        - { name: to, value: "{to}" }
+        - { name: straight, value: "{straight}" }
+
+  - path: repo commit-mrs
+    summary: List the merge requests that hold one commit (GET projects/:id/repository/commits/:sha/merge_requests).
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      - { name: sha, type: string, required: true, format: git-ref }
+    use: [repo, page, per_page]
+    flags:
+      - { long: --state, type: enum, values: [opened, closed, locked, merged] }
+    backend:
+      args: [api, --method, GET]
+      endpoint: [projects, "{repo}", repository, commits, "{sha}", merge_requests]
+      query:
+        - { name: state, value: "{state}" }
+        - { name: page, value: "{page}" }
+        - { name: per_page, value: "{per_page}" }
+
+  # A pipeline's test counts by suite.
+  - path: ci test-summary
+    summary: Show the test report summary of one pipeline (GET projects/:id/pipelines/:pipeline_id/test_report_summary).
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      - { name: pipeline_id, type: int, required: true, min: 1 }
+    use: [repo]
+    backend:
+      args: [api, --method, GET]
+      endpoint: [projects, "{repo}", pipelines, "{pipeline_id}", test_report_summary]
+
+  # Every test case by name, with the failures' messages and output.
+  - path: ci test-report
+    summary: Show the full test report of one pipeline (GET projects/:id/pipelines/:pipeline_id/test_report).
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:repo, hint:git_remote]
+    arguments:
+      - { name: pipeline_id, type: int, required: true, min: 1 }
+    use: [repo, page, per_page]
+    backend:
+      args: [api, --method, GET]
+      endpoint: [projects, "{repo}", pipelines, "{pipeline_id}", test_report]
+      query:
+        - { name: page, value: "{page}" }
+        - { name: per_page, value: "{per_page}" }

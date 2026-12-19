@@ -1,0 +1,58 @@
+{
+  "type": "describe_batch",
+  "ver": 1,
+  "detail": "compact",
+  "count": 1,
+  "results": [
+    {
+      "target": "jira workitem query",
+      "ok": true,
+      "record": {
+        "cmd": "twg jira workitem query",
+        "desc": "Run an explicit structured JQL query against Jira work items",
+        "args": [
+          "[jql]"
+        ],
+        "opts": [
+          "--jql <jql> — JQL query string to search issues",
+          "--fields <fields> — Comma-separated Jira REST fields to include, such as summary,status,a…",
+          "--limit <limit> — Maximum number of work items to return; alias for --first",
+          "--variables-json <variablesJson> — Inline JSON object containing GraphQL variables for this command",
+          "--after <after> — Pagination cursor — fetch results after this cursor",
+          "--before <before> — Backward pagination cursor",
+          "--cloud-id <cloudId> — Cloud ID override. When omitted, --site/global site is resolved autom…",
+          "--field-sets-input <fieldSetsInput> — The field sets configuration details for which the issue search is be…",
+          "--first <first> — Maximum number of results to return (page size)",
+          "--issue-search-input <issueSearchInput> — Issue search input as JSON",
+          "--last <last> — Last result count for backward pagination",
+          "--namespace <namespace> — A subscoping that affects experience-specific behaviour like enabling…",
+          "--options <options> — The options of the global custom field, if any.",
+          "--save-jqlto-user-history <saveJqltoUserHistory> — Boolean deciding whether to store Issue Navigator JQL History or not.",
+          "--scope <scope> — Filter scope (e.g. MY, PROJECT)",
+          "--view-config-input <viewConfigInput> — The view configuration details for which the issue search is being pe…"
+        ],
+        "required": [
+          "--jql or jql argument (jql)"
+        ],
+        "rules": [
+          "Jira workitem query is explicit structured JQL, not fuzzy text or semantic Rovo search."
+        ],
+        "output": {
+          "primary": "data.issues",
+          "fields": [
+            "data.issues.key",
+            "data.issues.summary",
+            "data.issues.status.name",
+            "data.issues.status.statusCategory.key",
+            "data.issues.url",
+            "data.issues.updated",
+            "data.issues.issuetype.name",
+            "data.issues.issueType.name"
+          ],
+          "summary": "stats",
+          "view": "@compact"
+        }
+      }
+    }
+  ]
+}

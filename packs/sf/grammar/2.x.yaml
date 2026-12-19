@@ -1,0 +1,130 @@
+# Grammar for sf 2.x. Format: docs/pack-format.md (tg-grammar/v0).
+# Drafted with `tg packs generate --from sf` from listing/sf-2.126.4-commands.json
+# (`sf commands --json` of sf 2.126.4, captured), then curated.
+# sf's listing has no read or write marker: each command below is a read
+# because this file says so, after review.
+# Only what is listed here is accepted. Everything else is refused, including
+# `apex run` and every command that writes, deploys or executes code.
+# Flag aliases sf still accepts (--targetusername, -u, --sobjecttype, ...)
+# are not listed, so they are refused.
+schema: tg-grammar/v0
+pack: sf
+versions: ">=2.126.4 <3.0.0"
+
+shared_flags:
+  target_org:
+    long: --target-org
+    short: -o
+    type: string
+    # Shaped like a username. A value that is not (example-dev-org) is
+    # refused. sf looks the value up as an alias first, so in local mode an
+    # alias shaped like a username in the developer's own sf config still
+    # resolves (accepted for local mode: threat model A4).
+    format: sf-username
+    target: org
+  api_version:
+    long: --api-version
+    type: string
+    format: sf-api-version
+  json:
+    long: --json
+    type: bool
+  flags_dir:
+    long: --flags-dir
+    type: string
+    # D51: reads local files, and the core may run away from the caller.
+    forbidden: Reads flag values from local files, which the gateway does not see.
+
+commands:
+  - path: org display
+    summary: Show an org's details.
+    operation: read
+    risk: high
+    # Its normal output holds the org's access token (and, with --verbose,
+    # the SFDX auth URL), so it stays disabled (threat model B5).
+    exposes_credentials: true
+    target:
+      required: true
+      from: [flag:target_org]
+    use: [target_org, api_version, json, flags_dir]
+    flags:
+      - { long: --verbose, type: bool }
+
+  - path: sobject describe
+    summary: Show the metadata of one standard, custom or Tooling API object.
+    operation: read
+    risk: low
+    cache_seconds: 300
+    target:
+      required: true
+      from: [flag:target_org]
+    use: [target_org, api_version, json, flags_dir]
+    flags:
+      - { long: --sobject, short: -s, type: string, format: sf-sobject }
+      - { long: --use-tooling-api, short: -t, type: bool }
+
+  - path: sobject list
+    summary: List the objects of an org, by category (ALL, STANDARD or CUSTOM).
+    operation: read
+    risk: low
+    cache_seconds: 300
+    target:
+      required: true
+      from: [flag:target_org]
+    use: [target_org, api_version, json, flags_dir]
+    flags:
+      - { long: --sobject, short: -s, type: string, format: sf-sobject }
+
+  # Free-form (D49): the gateway does not parse the SOQL. Enabling this
+  # command allows any query the login can run against a whitelisted org.
+  # A rule can still forbid --use-tooling-api or --all-rows with an argument
+  # constraint.
+  - path: data query
+    summary: "Run a SOQL query. Free-form: any query the login may run."
+    operation: read
+    risk: high
+    free_form: true
+    target:
+      required: true
+      from: [flag:target_org]
+    use: [target_org, api_version, json, flags_dir]
+    flags:
+      # 4000 characters: below the parser's 4096-byte cap on any value, and
+      # with room for the rest of the command line within Windows' 32,767.
+      - { long: --query, short: -q, type: string, max_length: 4000, free_form: true }
+      - long: --file
+        short: -f
+        type: string
+        forbidden: Reads the query from a local file, which the gateway does not see.
+      - { long: --use-tooling-api, short: -t, type: bool }
+      - { long: --all-rows, type: bool }
+      - { long: --result-format, short: -r, type: enum, values: [human, csv, json] }
+      - long: --output-file
+        type: string
+        forbidden: Writes a local file.
+
+  - path: apex get log
+    summary: Fetch one debug log by id, or the most recent logs.
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:target_org]
+    use: [target_org, api_version, json, flags_dir]
+    flags:
+      - { long: --log-id, short: -i, type: string, format: sf-id }
+      # The gateway's own bound; the listing gives none.
+      - { long: --number, short: -n, type: int, min: 1, max: 50 }
+      - long: --output-dir
+        short: -d
+        type: string
+        forbidden: Writes local files.
+
+  - path: apex list log
+    summary: List the debug logs of an org.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:target_org]
+    use: [target_org, api_version, json, flags_dir]

@@ -1,0 +1,38 @@
+# The backend versions a tg core in the container (local Docker mode, linux-amd64) may
+# install into its tool store with `tg tools sync`. The image ships this file at
+# /opt/tg/tools.lock.yaml and the example config.docker.yaml names it (tools.lock_file).
+# Format and rules: docs/pack-format.md section 7. Every change is a reviewed change.
+#
+# Each URL is the vendor's own release download, and each sha256 is the value the
+# vendor's own checksum file for that release gives (glab: checksums.txt of the GitLab
+# release; gcx: gcx_<version>_checksums.txt of the GitHub release; twg:
+# SHA256SUMS-v<version> beside the binary), checked against the archive itself.
+# Each version is the one the pack's grammar was written from, inside its
+# range. sf and rd are not here: they are built into the image.
+schema: tg-lock/v0
+tools:
+  # GitLab CLI, https://gitlab.com/gitlab-org/cli/-/releases/v1.115.0
+  - pack: glab
+    version: 1.115.0
+    platform: linux-amd64
+    url: https://gitlab.com/gitlab-org/cli/-/releases/v1.115.0/downloads/glab_1.115.0_linux_amd64.tar.gz
+    sha256: 3744c9f393fdf0aabd329e536aec3501ce780d5f7785eb2cbe0f1d3efa0f436b
+    unpack: tar.gz
+    executable: bin/glab
+  # Grafana CLI, https://github.com/grafana/gcx/releases/tag/v1.9.1
+  - pack: gcx
+    version: 1.9.1
+    platform: linux-amd64
+    url: https://github.com/grafana/gcx/releases/download/v1.9.1/gcx_1.9.1_linux_amd64.tar.gz
+    sha256: c40c250d10df7e7955dc276d1c47f329560a68c3774aa8e2fb4ed10308b57651
+    unpack: tar.gz
+    executable: gcx
+  # Atlassian's twg CLI: a single program, no archive
+  # (https://developer.atlassian.com/cloud/twg-cli/getting-started/installation/).
+  - pack: twg
+    version: 1.4.6
+    platform: linux-amd64
+    url: https://teamwork-graph.atlassian.com/cli/twg-linux-x64-v1.4.6
+    sha256: 289e804ffae54fe958d0be3ea8374dc806a7e341d3cf34e5feca81ad0c1f41bf
+    unpack: file
+    executable: twg

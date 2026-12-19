@@ -1,0 +1,16 @@
+# Tool store: backend CLIs and MCP servers fetched by `tg tools sync`.
+# The lock file that names them is tracked; the downloaded programs are not.
+.tools/
+
+# Build output. /tg.exe and /tg are what a `go build ./cmd/tg` without -o leaves in the root.
+bin/
+/tg.exe
+/tg
+
+# Local secrets and settings. Never commit real values.
+.env
+.env.*
+!.env.example
+
+# The built admin UI, embedded by a release build (go build -tags tgui).
+internal/webui/dist/

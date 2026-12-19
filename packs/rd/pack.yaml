@@ -1,0 +1,133 @@
+# Pack for Rundeck through the vendor's `rd` CLI (decision D53).
+# Format: docs/pack-format.md (tg-pack/v0). This file is data only.
+schema: tg-pack/v0
+id: rd
+title: Rundeck (rd CLI)
+adapter: cli
+
+# The word an agent types after `tg`.
+command: rd
+
+executable:
+  # rd 2.2.1 is a Java program. Its launchers, bin/rd.bat on Windows and
+  # bin/rd (a #!/bin/sh script) on Linux, are never run (no shell,
+  # decision D55): the core finds the launcher on PATH only to learn where
+  # rd is installed (the launcher's folder must be bin; its parent is the
+  # install folder), and starts the JDK's java that config.yaml names
+  # (runtimes.java) through the Java launch form (decision D61):
+  #   java -cp <every .jar in <install>/lib, sorted, joined> org.rundeck.client.tool.Main <arguments>
+  # No other JVM switch; the same class and class path rd.bat uses (read
+  # from its launcher: java -cp lib/* org.rundeck.client.tool.Main).
+  windows: rd.bat
+  linux: rd
+  java:
+    wrapper_dir: bin
+    class_path: lib
+    main_class: org.rundeck.client.tool.Main
+  # java.exe's launcher reads its command line through an ANSI main on
+  # Windows, converted to the code page with best-fit mapping (a full-width
+  # quote can become ", splitting an argument). Every value is ASCII only
+  # (D102).
+  ansi_command_line: true
+  version:
+    args: ["--version"]
+    # rd 2.2.1 printed "2.2.1".
+    pattern: '(\d+\.\d+\.\d+)'
+
+# What a command can act on. The Rundeck server is the connection (RD_URL),
+# one per environment; inside it the project is the primary target.
+targets:
+  - kind: project
+    description: >-
+      A Rundeck project, named by its name, always passed with -p/--project.
+      Commands that act on an execution or a job by its id cannot say their
+      project and are left out of the grammar.
+    has_environments: true
+
+connection:
+  # rd needs RD_URL and stops without it ("Environment variable RD_URL is
+  # required"). The gateway always sets it, to https://<the connection's
+  # upstream>, and never runs rd for a connection without one.
+  host:
+    env: RD_URL
+    scheme: https
+  credential:
+    # An API token of a read-only Rundeck user (D52: no personal sign-in).
+    # It comes only from the connection's credential reference (Windows
+    # Credential Manager or an env file under credentials.env_file_dirs)
+    # and reaches only this run's environment.
+    variables: [RD_TOKEN]
+
+environment:
+  set:
+    RD_FORMAT: json
+    NO_COLOR: "1"
+  # Never set or passed through: another login, a default project, a config
+  # file, TLS checks switched off, or what would add JVM switches, class path
+  # entries or pick another JDK (the loader refuses these five for any Java
+  # launch, and the core strips them from java's environment).
+  never:
+    - RD_USER
+    - RD_PASSWORD
+    - RD_PROJECT
+    - RD_CONF
+    - RD_INSECURE_SSL
+    - JAVA_TOOL_OPTIONS
+    - JDK_JAVA_OPTIONS
+    - _JAVA_OPTIONS
+    - CLASSPATH
+    - JAVA_HOME
+
+limits:
+  # JVM start-up alone takes over a second.
+  timeout_seconds: 120
+  max_output_bytes: 2000000
+  concurrency: 2
+
+grammars:
+  - file: grammar/2.x.yaml
+    versions: ">=2.2.1 <3.0.0"
+
+tests:
+  - tests/commands.yaml
+
+# Guided set-up of a connection (decision D71; docs/pack-format.md
+# section 12). Data only, read by the core's onboarding and its front ends.
+# rd takes the same credential variable in every mode.
+onboarding:
+  # An invented host of the kind the connection's host is, shown as the
+  # example where the person types it.
+  host_example: rundeck.example.test
+  credential_help:
+    local: &rd-help
+      text: >-
+        A personal API token of a read-only Rundeck user, made on your
+        Rundeck profile page (an administrator may have to allow token
+        creation first). The same in every mode.
+      # Unverified: the profile page's path; rd has not been run against a server.
+      link: "https://<host>/user/profile"
+    docker: *rd-help
+  variables:
+    - name: RD_TOKEN
+      prompt: Your Rundeck API token
+  # The verify read and the list below are unverified: rd has never been run
+  # against a server, so its JSON answer (RD_FORMAT json) is not known; a
+  # list of objects with name is assumed.
+  verify:
+    command: projects list
+  targets_from:
+    - kind: project
+      command: projects list
+      items: $
+      value: name
+      label: name
+  default_reads:
+    - projects list
+    - projects readme get
+    - projects acls list
+    - projects acls get
+    - jobs list
+    - executions list
+    - executions query
+    - executions metrics
+    - nodes list

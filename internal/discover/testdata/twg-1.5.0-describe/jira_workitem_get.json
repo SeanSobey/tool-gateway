@@ -1,0 +1,54 @@
+{
+  "type": "describe_batch",
+  "ver": 1,
+  "detail": "compact",
+  "count": 1,
+  "results": [
+    {
+      "target": "jira workitem get",
+      "ok": true,
+      "record": {
+        "cmd": "twg jira workitem get",
+        "desc": "Get one or more Jira work items by issue key or ARI. Pass multiple issue keys in one command to batch hydrate known issues.",
+        "args": [
+          "[id...]"
+        ],
+        "opts": [
+          "--fields <fields> — Comma-separated Jira REST fields to include for get or fuzzy-search s…",
+          "--id <id> =[] — Issue key, ID, or ARI. Repeat to batch; use instead of positional inp…",
+          "--variables-json <variablesJson> — Inline JSON object containing GraphQL variables for this command",
+          "--issue-id <issueId> — Issue key, ID, or ARI. Alias for the positional issue key; useful whe…",
+          "--key <key> — Issue key, ID, or ARI. Compatibility alias for the positional issue k…",
+          "--comments — Fetch complete issue comments from Jira REST",
+          "--remote-links — Fetch Jira remote links (one supplemental request per issue)",
+          "--full — Fetch full issue fields, complete comments, and Jira remote links; ca…",
+          "--field <field> =[] — Jira REST field or customfield_* ID to include. Repeat for multiple c…",
+          "--batch-concurrency <batchConcurrency> — Concurrent detail reads for repeated positional input (default: 5, ma…",
+          "--strict — Fail the batch if any input fails"
+        ],
+        "required": [
+          "id (issue_key, issue_ari)"
+        ],
+        "rules": [
+          "Use `jira workitem get` for Jira issue/work item lookup."
+        ],
+        "example": "twg jira workitem get <id-1> <id-2> -o json",
+        "output": {
+          "primary": "data",
+          "fields": [
+            "data.key",
+            "data.summary",
+            "data.status.name",
+            "data.assignee.displayName",
+            "data.url",
+            "data.items.input",
+            "data.items.ok",
+            "data.items.data.key"
+          ],
+          "summary": "auto",
+          "view": "@compact"
+        }
+      }
+    }
+  ]
+}

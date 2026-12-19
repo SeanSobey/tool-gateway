@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <title>tg: the admin UI is not built into this binary</title>
+  </head>
+  <body>
+    <h1>The admin UI is not built into this tg binary</h1>
+    <p>
+      This <code>tg</code> was built without the admin UI, so the core serves this page in its
+      place. The admin API under <code>/api/v1</code> and the <code>tg admin</code> commands work
+      as usual.
+    </p>
+    <p>
+      A release build embeds the UI: build it into <code>internal/webui/dist</code>, then build
+      <code>tg</code> with the <code>tgui</code> build tag. The steps are in the repository's
+      <code>docs/guide.md</code> ("Building with the admin UI").
+    </p>
+  </body>
+</html>

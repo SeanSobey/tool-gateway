@@ -1,0 +1,71 @@
+# tg configuration for local Docker mode (mode 2): the core runs in a
+# container on your own machine, as the container's main process (tg serve),
+# and the tg client on the host talks to it over HTTPS. The core reads it as
+# config.yaml in its state folder ($TG_HOME/config.yaml): docker/compose.yaml
+# mounts your copy there read-only (TG_CONFIG). Loading is strict: an unknown
+# field is an error.
+# docs/guide.md, "Local Docker mode", has the whole picture; docker/README.md
+# has the image and compose steps.
+schema: tg-config/v0
+
+# The packs inside the container.
+packs_dir: /opt/tg/packs
+
+# Local Docker mode. Leave mode out (or write local) for a core on your own
+# machine; the docker block below is refused then.
+mode: docker
+
+docker:
+  # You: the one person this core serves. On first start you become the
+  # platform administrator of your own tenant, named after you. Letters,
+  # digits, spaces, dots, dashes and underscores.
+  owner: Alex Tester
+
+  # Where the core listens inside the container. TLS only: plain HTTP is never
+  # served.
+  listen: 0.0.0.0:8443
+
+  # The names you reach the core by from the host. The core makes a
+  # self-signed certificate for exactly these (renewed at a start when fewer
+  # than 30 days are left), and refuses a request whose Host or Origin names
+  # anything else.
+  names: [localhost, 127.0.0.1]
+
+  # The port on the host mapped to listen's port (docker run -p 8443:8443).
+  # Default: listen's port.
+  public_port: 8443
+
+  # Where the core writes its token (core.token) and its certificate, the
+  # public part only (core.crt), for the client on the host. Make this the
+  # one folder you bind-mount to the host, and point the client at it:
+  #   TG_CORE_URL=https://localhost:8443
+  #   TG_CORE_DIR=<the host side of this folder>
+  # Default: client/ in the state folder. Never the state folder itself, a
+  # folder that holds it, or its tls/, secrets/, connections/, work/ or tools/:
+  # the core refuses to start.
+  client_dir: /tg-client
+
+# How long a request waits for a free slot under a pack's concurrency limit.
+# (idle_timeout is not used: a core in a container never stops idle.)
+queue_wait: 2s
+
+# Credentials: the container cannot see your profile, so each connection
+# names a credential reference you supply. Either the volume store:
+#   tg admin credential add --provider volume_store --vars GITLAB_TOKEN --reason "my own token"
+#   tg admin credential set <id> GITLAB_TOKEN --reason "set it"   (read from standard input)
+# or an env file in a folder mounted into the container and listed here. The
+# host provider and os_store (the Windows Credential Manager) are refused.
+credentials:
+  env_file_dirs:
+    - /run/tg-env
+
+# What the image (docker/Dockerfile) carries. Java for rd (the Java launch
+# form, decision D61), started with no JVM switch: the container's
+# entrypoint puts a mounted CA into this JRE's own truststore instead.
+runtimes:
+  java: /opt/java/openjdk/bin/java
+
+# The tool store's lock file the image ships: glab, gcx and twg for
+# linux-amd64, installed into the volume by tg tools sync.
+tools:
+  lock_file: /opt/tg/tools.lock.yaml

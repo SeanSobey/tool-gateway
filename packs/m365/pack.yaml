@@ -1,0 +1,153 @@
+# Pack for Microsoft Teams through the CLI for Microsoft 365 (`m365`,
+# decision D53). Only the teams group. Format: docs/pack-format.md
+# (tg-pack/v0). This file is data only.
+schema: tg-pack/v0
+id: m365
+title: Microsoft Teams (CLI for Microsoft 365)
+adapter: cli
+
+# The word an agent types after `tg`.
+command: m365
+
+executable:
+  # npm installs m365 on Windows as m365.cmd, a batch file, which is never
+  # run (no shell, decision D55): it only says where m365 is. The
+  # gateway starts node with m365's entry script as an argument list, the
+  # way it is run directly (node <install>/dist/index.js).
+  windows: m365.cmd
+  # On Linux npm links m365 to the same index.js, which starts through its
+  # #! line (node, through env) with the argument list intact.
+  linux: m365
+  script:
+    windows:
+      interpreter: node
+      path: node_modules/@pnp/cli-microsoft365/dist/index.js
+  version:
+    # m365 --version prints the help; `m365 version` prints the version.
+    args: ["version"]
+    pattern: '(\d+\.\d+\.\d+)'
+
+# What a command can act on. The tenant is the signed-in user's: the
+# connection. Inside it the team is the primary target and a channel is a
+# secondary target inside its team (decision D56). Chats have no
+# team and are left out of the grammar.
+targets:
+  - kind: team
+    description: >-
+      A Microsoft Teams team, named by its id (the group's GUID, in lower
+      case), given with --teamId (or --id where the command is about the
+      team itself). Never a display name: names are not unique.
+    has_environments: false
+  - kind: channel
+    parent: team
+    description: >-
+      A channel inside a team, named by its id (19:...@thread.tacv2), given
+      with --channelId (or --id on channel get). Never a display name.
+
+connection:
+  host: {}
+  credential:
+    # Local mode: set nothing, so the developer's own m365 sign-in is used
+    # (m365 login --authType browser, done by the person; the gateway never
+    # signs in or out). m365 keeps it under the user's home folder
+    # (.cli-m365-connection.json and a DPAPI-protected MSAL cache on
+    # Windows), which the runner's fixed base list already passes
+    # (USERPROFILE, APPDATA, LOCALAPPDATA, TEMP; HOME on Linux).
+    host: {}
+    # Docker and hosted modes (not built yet): one home folder per identity.
+    # USERPROFILE moved m365's sign-in on Windows in testing; HOME is
+    # expected on Linux, untested.
+    isolated:
+      config_dir_env: HOME
+
+# Teams is left out of modes 2, 3 and 4 (decisions D63 and D67): a
+# core in a container refuses every m365 connection with this reason.
+container:
+  refused: >-
+    Teams (m365) is left out of a core in a container: m365 takes no token it
+    is given, and its sign-in is a browser login on the developer's own
+    machine; use a local core (mode 1) for Teams
+
+environment:
+  set:
+    CLIMICROSOFT365_NOUPDATE: "1"
+    NO_UPDATE_NOTIFIER: "1"
+    NODE_USE_SYSTEM_CA: "1"   # some networks inspect TLS; Node must trust the Windows store
+    NO_COLOR: "1"
+  # PATH holds only the folder where node is found (m365's #! line on Linux).
+  path: [node]
+  # Never set or passed through: they choose the tenant or the Entra app a
+  # sign-in uses, or load code into node. The sign-in itself records its app
+  # and tenant, so no read needs them.
+  never:
+    - CLIMICROSOFT365_TENANT
+    - CLIMICROSOFT365_ENTRAAPPID
+    - CLIMICROSOFT365_AADAPPID
+    - NODE_OPTIONS
+
+limits:
+  # m365 starts in about 1.9 s; bounded reads took 2 to 9 s, an unbounded
+  # chat list 87 s and 1.1 MB. Every run is cut at these.
+  timeout_seconds: 60
+  max_output_bytes: 1000000
+  concurrency: 2
+
+grammars:
+  - file: grammar/12.x.yaml
+    versions: ">=12.0.0 <13.0.0"
+
+tests:
+  - tests/commands.yaml
+
+# Guided set-up of a connection (decision D71; docs/pack-format.md
+# section 12). Data only, read by the core's onboarding and its front ends.
+# Local mode only: Teams is not available in a container (container.refused
+# above, D63), so there is no docker credential help, and the loader refuses
+# one; in docker mode the onboarding shows the container.refused reason. The
+# developer's own sign-in needs no variable.
+onboarding:
+  # An invented host of the kind the connection's host is, shown as the
+  # example where the person types it.
+  host_example: teams.example.test
+  credential_help:
+    local:
+      text: >-
+        Nothing to create: sign in once with m365 login --authType browser on
+        this machine. A local core runs m365 with your own sign-in and never
+        signs in or out itself.
+  verify:
+    command: teams team list
+    args: [--joined, --output, json]
+  # teams team list --joined answered a JSON array of objects with id and
+  # displayName (m365 12). The channel list's fields are
+  # Graph's (id, displayName), unverified on m365's answer.
+  targets_from:
+    - kind: team
+      command: teams team list
+      args: [--joined, --output, json]
+      items: $
+      value: id
+      label: displayName
+    - kind: channel
+      command: teams channel list
+      args: [--output, json]
+      items: $
+      value: id
+      label: displayName
+  default_reads:
+    - teams team list
+    - teams team get
+    - teams team app list
+    - teams user list
+    - teams channel list
+    - teams channel get
+    - teams channel member list
+    - teams message list
+    - teams message get
+    - teams message reply list
+    - teams tab list
+    - teams tab get
+    - teams funsettings list
+    - teams guestsettings list
+    - teams membersettings list
+    - teams messagingsettings list

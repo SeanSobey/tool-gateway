@@ -1,0 +1,35 @@
+.connect-section{overflow:hidden}
+.connect-body{display:grid;gap:14px}
+.connect-body h3{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.connect-grid{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:700px){.connect-grid{grid-template-columns:minmax(0,1fr)}}
+.connect-help{display:grid;gap:6px;max-width:80ch}
+.connect-help a{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.connect-choice{border:1px solid var(--line);border-radius:var(--radius-lg);padding:10px 14px;display:grid;gap:8px;margin:0}
+.connect-choice legend{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:600;padding:0 4px}
+.connect-steps{list-style:none;margin:0;padding:0;display:grid;gap:0;border:1px solid var(--line);border-radius:var(--radius-lg)}
+.connect-steps li{display:grid;grid-template-columns:minmax(140px,180px) auto minmax(0,1fr);gap:10px;align-items:baseline;padding:8px 12px;border-top:1px solid var(--line)}
+.connect-steps li:first-child{border-top:0}
+@media (max-width:700px){.connect-steps li{grid-template-columns:minmax(0,1fr) auto}.connect-step-detail{grid-column:1 / -1}}
+.connect-step-name{font-weight:600}
+.connect-step-detail{overflow-wrap:anywhere;color:var(--fg)}
+.connect-reads summary{cursor:pointer;font-weight:600}
+.connect-reads ul{margin-top:8px}
+.connect-plain-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.notice.connect-plain-list{display:grid}
+.connect-secrets{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:700px){.connect-secrets{grid-template-columns:minmax(0,1fr)}}
+.connect-secret-outcome{display:grid;gap:8px}
+.connect-result{display:grid;gap:8px}
+.connect-targets{display:grid;gap:14px}
+.connect-kind{border:1px solid var(--line);border-radius:var(--radius-lg);padding:10px 14px 14px;display:grid;gap:10px;margin:0;min-width:0}
+.connect-kind legend{font-weight:700;padding:0 4px}
+.connect-entry{margin-right:6px}
+.connect-choices{display:grid;gap:6px;max-height:320px;overflow:auto;padding:4px 2px}
+.connect-typed{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.connect-typed .field{flex:1 1 260px}
+.connect-picks{display:grid;gap:6px}
+.connect-verify{display:grid;gap:12px}
+.connect-verify-result{display:grid;gap:10px;max-width:720px}
+.connect-summary{display:grid;gap:12px;max-width:720px}
+.connect-links{margin:0;padding-left:18px;display:grid;gap:4px}

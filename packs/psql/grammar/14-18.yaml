@@ -1,0 +1,109 @@
+# Grammar for psql 14 to 18 (PostgreSQL's client). Format:
+# docs/pack-format.md (tg-grammar/v0). Written by hand from postgres
+# src/bin/psql/startup.c on REL_14, REL_17 and master, and the psql and
+# libpq environment docs; read, never run). Only what is listed here is
+# accepted. Everything else is refused.
+#
+# One command, `query`, typed with no command word (flags_only): psql reads a
+# first word as a database name, so the rebuilt list must start with a flag.
+# The gateway adds -X (no psqlrc startup file) and -w (never prompt for a
+# password) to every run (D101): the caller types the native
+# psql -h <server> -d <db> -c "...".
+#
+# The query is free-form (D49, D98): tg does not parse SQL, so the login
+# decides what a query can read or change (COPY ... TO/FROM PROGRAM,
+# lo_export, pg_read_file, dblink and postgres_fdw included, for a superuser
+# login). What tg does refuse is a psql meta-command: a -c value whose first
+# character is a backslash runs one (\! runs a program, \copy ... program,
+# \g |cmd, \o, \i, \w, \e, \cd, \setenv, \lo_export), so a value starting
+# with \ (after spaces, stricter than psql) is refused; otherwise psql sends
+# the whole string to the server, where a later backslash is SQL.
+schema: tg-grammar/v0
+pack: psql
+versions: ">=14.0.0 <19.0.0"
+
+commands:
+  - path: query
+    summary: "Run one SQL query on a database of a server. Free-form: any query the login may run (D98)."
+    operation: read
+    risk: high
+    free_form: true
+    flags_only: true
+    target:
+      required: true
+      from: [flag:host]
+      secondary:
+        kind: database
+        required: true
+        from: [flag:dbname]
+    added_flags:
+      - { long: --no-psqlrc, short: -X }
+      - { long: --no-password, short: -w }
+    flags:
+      - { long: --host, short: -h, type: string, format: hostname, target: server }
+      - { long: --dbname, short: -d, type: string, format: pg-database, target: database }
+      # 4000 characters: below the parser's 4096-byte cap on any value, and
+      # with room for the rest of the command line within Windows' 32,767.
+      - long: --command
+        short: -c
+        type: string
+        required: true
+        max_length: 4000
+        free_form: true
+        refused_start:
+          prefixes: ["\\"]
+
+      # Output.
+      - { long: --no-align, short: -A, type: bool }
+      - { long: --tuples-only, short: -t, type: bool }
+      - { long: --expanded, short: -x, type: bool }
+      - { long: --csv, type: bool }
+      - { long: --field-separator, short: -F, type: string, max_length: 4 }
+      - { long: --quiet, short: -q, type: bool }
+
+      # Local files.
+      - long: --file
+        short: -f
+        type: string
+        forbidden: Reads SQL and meta-commands (such as \!) from a local file the gateway does not see.
+      - long: --output
+        short: -o
+        type: string
+        forbidden: Writes a local file, or pipes to a program.
+      - long: --log-file
+        short: -L
+        type: string
+        forbidden: Writes a local file.
+      # Variables, settings and prompts.
+      - long: --set
+        short: -v
+        type: string
+        forbidden: Sets psql variables, which change how psql runs.
+      - long: --variable
+        type: string
+        forbidden: Sets psql variables, which change how psql runs.
+      - long: --pset
+        short: -P
+        type: string
+        forbidden: Sets print options, among them the pager, a program psql would start.
+      - long: --single-step
+        short: -s
+        type: bool
+        forbidden: Prompts before each command, which no caller can answer.
+      - long: --password
+        short: -W
+        type: bool
+        forbidden: Prompts for a password, undoing --no-password, which the gateway adds; the password is the connection's credential (PGPASSWORD).
+      # The server, port and login are the connection's.
+      - long: --list
+        short: -l
+        type: bool
+        forbidden: Lists every database of the server, past the database whitelist.
+      - long: --port
+        short: -p
+        type: string
+        forbidden: The port is the pack's (PGPORT 5432).
+      - long: --username
+        short: -U
+        type: string
+        forbidden: The login is the connection's credential (PGUSER).

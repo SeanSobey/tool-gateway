@@ -1,0 +1,240 @@
+# Pack for GitLab through the vendor's `glab` CLI.
+# Format: docs/pack-format.md (tg-pack/v0). This file is data only.
+schema: tg-pack/v0
+id: glab
+title: GitLab (glab CLI)
+adapter: cli
+
+# The word an agent types after `tg`.
+command: glab
+
+executable:
+  windows: glab.exe
+  linux: glab
+  version:
+    args: ["--version"]
+    pattern: 'glab (\d+\.\d+\.\d+)'
+
+# What a command can act on. Whitelists are written against these kinds.
+targets:
+  - kind: repository
+    description: A GitLab project, written GROUP/PROJECT or GROUP/SUBGROUP/PROJECT.
+    has_environments: false
+  - kind: group
+    description: A GitLab group or subgroup.
+    has_environments: false
+
+# How a connection reaches the CLI.
+connection:
+  host:
+    env: GITLAB_HOST
+  credential:
+    # Local mode: set nothing, so the developer's own glab login is used.
+    host: {}
+    # Docker and hosted modes: one config folder and one token per connection.
+    isolated:
+      config_dir_env: GLAB_CONFIG_DIR
+      secret_env: GITLAB_TOKEN
+
+# Applied to every run, in every mode.
+environment:
+  set:
+    GLAB_CHECK_UPDATE: "false"   # tested: stops the update check
+    GLAB_NO_PROMPT: "1"          # tested: glab 1.115.0 warns that NO_PROMPT is deprecated
+    NO_COLOR: "1"
+    PAGER: "cat"                 # to confirm which pager variable glab reads
+  # Written in docker mode into config.yml in the connection's own config
+  # folder (GLAB_CONFIG_DIR) before every run, so a fresh folder never sends
+  # glab's usage report. Not applied in local mode, where the developer's
+  # own config is used. To confirm at verification against a real instance that this stops it.
+  isolated_config:
+    telemetry: "false"
+  isolated_config_file: config.yml
+  # Never set or passed through: each can change the host, the protocol,
+  # TLS, the credentials, the user, the git remote or the repository glab
+  # works on, makes glab print what it sends, or names or starts another
+  # program. The loader refuses every one
+  # in set and pass. The backend's environment holds only the fixed base
+  # list (runner.BaseEnv) and what set, pass and the gateway give it, so none
+  # of these reaches glab today; the list stops a change to this pack from
+  # adding one (TestGlabNeverList, internal/core).
+  #
+  # Three are set by the gateway itself, never by the pack: GITLAB_HOST from
+  # the connection (connection.host.env), and GITLAB_TOKEN and
+  # GLAB_CONFIG_DIR in Docker and hosted modes only (the loader refuses them
+  # in set and pass whether listed here or not).
+  #
+  # Where the names come from, glab v1.115.0's source (gitlab.com,
+  # gitlab-org/cli, read-only):
+  # - glab reads every config key from the environment first
+  #   (internal/config/config.go, GetWithSource and GetFromEnvWithSource),
+  #   under the names internal/config/schema.go gives (KeySchema EnvVars),
+  #   else under the key's name in upper case (config_mapping.go,
+  #   EnvKeyEquivalence). From that: the host (GITLAB_HOST, GITLAB_URI,
+  #   GL_HOST; api_host GITLAB_API_HOST; subfolder GITLAB_SUBFOLDER; ssh_host
+  #   GITLAB_SSH_HOST), the protocol (API_PROTOCOL, GIT_PROTOCOL), TLS and
+  #   the proxy (SKIP_TLS_VERIFY, CA_CERT, CLIENT_CERT, CLIENT_KEY, PROXY),
+  #   the credentials (GITLAB_TOKEN, GITLAB_ACCESS_TOKEN, OAUTH_TOKEN,
+  #   JOB_TOKEN, GITLAB_CLIENT_ID, USE_KEYRING, GLAB_IS_OAUTH2,
+  #   OAUTH2_REFRESH_TOKEN, OAUTH2_EXPIRY_DATE, REFRESH_TOKEN, CUSTOM_HEADERS,
+  #   which adds HTTP headers, CONTAINER_REGISTRY_DOMAINS and
+  #   ARTIFACT_REGISTRY_DOMAINS, where the credential helper sends a token),
+  #   the user (GLAB_USER) and the git remote (remote_alias:
+  #   GIT_REMOTE_URL_VAR, GIT_REMOTE_ALIAS, REMOTE_ALIAS, REMOTE_NICKNAME,
+  #   GIT_REMOTE_NICKNAME). With GLAB_ENABLE_CI_AUTOLOGIN and GITLAB_CI both
+  #   "true" (config_mapping.go, ciAutologinEnvOverrides) the host, protocol,
+  #   subfolder, TLS files and job token come from CI_SERVER_FQDN,
+  #   CI_SERVER_PROTOCOL, CI_SERVER_URL, CI_SERVER_SHELL_SSH_HOST and
+  #   CI_SERVER_SHELL_SSH_PORT (config.go), CI_SERVER_TLS_CA_FILE,
+  #   CI_SERVER_TLS_CERT_FILE, CI_SERVER_TLS_KEY_FILE and CI_JOB_TOKEN.
+  #   GLAB_CONFIG_DIR chooses the config folder (config_file.go).
+  #   Programs glab starts (schema.go, the same lookup): editor
+  #   (GLAB_EDITOR, VISUAL, EDITOR), browser (BROWSER), duo_cli_binary_path
+  #   (GLAB_DUO_CLI_BINARY_PATH) and orbit_local_binary_path
+  #   (GLAB_ORBIT_LOCAL_BINARY_PATH) name one; duo_cli_auto_run,
+  #   duo_cli_auto_download, orbit_local_auto_run and
+  #   orbit_local_auto_download (DUO_CLI_AUTO_RUN, DUO_CLI_AUTO_DOWNLOAD,
+  #   ORBIT_LOCAL_AUTO_RUN, ORBIT_LOCAL_AUTO_DOWNLOAD) let glab download or
+  #   start a helper without asking; duo_cli_binary_version,
+  #   duo_cli_binary_checksum, duo_cli_last_update_check and the
+  #   orbit_local_ equivalents (DUO_CLI_BINARY_VERSION,
+  #   DUO_CLI_BINARY_CHECKSUM, DUO_CLI_LAST_UPDATE_CHECK,
+  #   ORBIT_LOCAL_BINARY_VERSION, ORBIT_LOCAL_BINARY_CHECKSUM,
+  #   ORBIT_LOCAL_LAST_UPDATE_CHECK) record which helper binary glab trusts
+  #   and when it last checked for a new one; CUSTOM_HEADERS, above, can also
+  #   run a command (valueFromCommand). The other config keys (prompts,
+  #   update checks, telemetry, output style) are not listed; none is set or
+  #   passed.
+  # - Outside the config (D138): GITLAB_REPO becomes every command's
+  #   base repository, so glab api's host (repo_override.go, api.go);
+  #   GITLAB_URL is a host variable (api.go); GLAB_DEBUG_HTTP dumps every
+  #   request and response, headers and bodies, to standard error
+  #   (internal/api/client.go; debug_transport.go masks the token headers it
+  #   knows, anything else is printed); GLAB_DEBUG logs git commands and more
+  #   (root.go). GITLAB_HEAD_REPO (mr_create.go) chooses mr
+  #   create's head project, where the merge request is made; the gateway
+  #   passes --head, a copy of the checked --repo, instead.
+  never:
+    # The host, the API host, the subfolder and the SSH host.
+    - GITLAB_HOST
+    - GL_HOST
+    - GITLAB_URI
+    - GITLAB_URL
+    - GITLAB_API_HOST
+    - GITLAB_SUBFOLDER
+    - GITLAB_SSH_HOST
+    # The protocol.
+    - API_PROTOCOL
+    - GIT_PROTOCOL
+    # TLS and the proxy.
+    - SKIP_TLS_VERIFY
+    - CA_CERT
+    - CLIENT_CERT
+    - CLIENT_KEY
+    - PROXY
+    # Credentials, and where they are sent.
+    - GITLAB_TOKEN
+    - GITLAB_ACCESS_TOKEN
+    - OAUTH_TOKEN
+    - JOB_TOKEN
+    - GITLAB_CLIENT_ID
+    - USE_KEYRING
+    - GLAB_IS_OAUTH2
+    - OAUTH2_REFRESH_TOKEN
+    - OAUTH2_EXPIRY_DATE
+    - REFRESH_TOKEN
+    - CUSTOM_HEADERS
+    - CONTAINER_REGISTRY_DOMAINS
+    - ARTIFACT_REGISTRY_DOMAINS
+    - GLAB_CONFIG_DIR
+    # The user.
+    - GLAB_USER
+    # The git remote and the repository.
+    - GIT_REMOTE_URL_VAR
+    - GIT_REMOTE_ALIAS
+    - REMOTE_ALIAS
+    - REMOTE_NICKNAME
+    - GIT_REMOTE_NICKNAME
+    - GITLAB_REPO
+    - GITLAB_HEAD_REPO
+    # CI auto-login and the CI values it reads.
+    - GLAB_ENABLE_CI_AUTOLOGIN
+    - GITLAB_CI
+    - CI_JOB_TOKEN
+    - CI_SERVER_FQDN
+    - CI_SERVER_URL
+    - CI_SERVER_PROTOCOL
+    - CI_SERVER_SHELL_SSH_HOST
+    - CI_SERVER_SHELL_SSH_PORT
+    - CI_SERVER_TLS_CA_FILE
+    - CI_SERVER_TLS_CERT_FILE
+    - CI_SERVER_TLS_KEY_FILE
+    # Printing what glab sends.
+    - GLAB_DEBUG_HTTP
+    - GLAB_DEBUG
+    # Programs glab starts or downloads: the editor, the browser, and the
+    # Duo and Orbit helper binaries.
+    - GLAB_EDITOR
+    - VISUAL
+    - EDITOR
+    - BROWSER
+    - GLAB_DUO_CLI_BINARY_PATH
+    - DUO_CLI_AUTO_RUN
+    - DUO_CLI_AUTO_DOWNLOAD
+    - DUO_CLI_BINARY_VERSION
+    - DUO_CLI_BINARY_CHECKSUM
+    - DUO_CLI_LAST_UPDATE_CHECK
+    - GLAB_ORBIT_LOCAL_BINARY_PATH
+    - ORBIT_LOCAL_AUTO_RUN
+    - ORBIT_LOCAL_AUTO_DOWNLOAD
+    - ORBIT_LOCAL_BINARY_VERSION
+    - ORBIT_LOCAL_BINARY_CHECKSUM
+    - ORBIT_LOCAL_LAST_UPDATE_CHECK
+
+limits:
+  timeout_seconds: 60
+  max_output_bytes: 1000000
+  concurrency: 4
+
+grammars:
+  - file: grammar/1.x.yaml
+    versions: ">=1.115.0 <2.0.0"
+
+tests:
+  - tests/commands.yaml
+
+# Guided set-up of a connection (decision D71; docs/pack-format.md
+# section 12). Data only, read by the core's onboarding and its front ends.
+onboarding:
+  # An invented host of the kind the connection's host is, shown as the
+  # example where the person types it.
+  host_example: gitlab.example.test
+  credential_help:
+    local:
+      text: >-
+        Nothing to create: sign in once with glab auth login on this machine.
+        A local core runs glab with your own login.
+        Writes (glab mr create) need that login's token to have the api scope;
+        the reads need only read_api.
+    docker:
+      text: >-
+        A GitLab personal access token with the read_api scope, made on your
+        GitLab's access token page (the link opens it with the name and the
+        scope filled in).
+        Writes (glab mr create) would need the api scope, but a core in a
+        container refuses them for now, so read_api is the scope to give.
+      link: "https://<host>/-/user_settings/personal_access_tokens?name=tg&scopes=read_api"
+  variables:
+    - name: GITLAB_TOKEN
+      prompt: Your GitLab personal access token (scope read_api)
+  # Its target is the repository: the person's first whitelist pick. There is
+  # no targets_from: repo list lists repositories but needs a group, a kind
+  # neither the connection's host nor listed earlier, so the core could not
+  # fill it (docs/pack-format.md section 12).
+  verify:
+    command: mr list
+    args: [--per-page, "1", --output, json]
+  # ci trace (job logs) is left out: a log can print what a job leaked. So
+  # are mr diff and mr note list (D156: code and comments may hold secrets)
+  # and the backend templates (D138, D156).
+  default_reads: [mr list, mr view, ci status, repo view, repo list, ci list, ci get, mr approvers, release list, label list]

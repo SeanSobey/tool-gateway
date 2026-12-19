@@ -1,0 +1,142 @@
+# Pack for SQL Server through Microsoft's go-sqlcmd (decisions D97 to
+# D101). Format:
+# docs/pack-format.md (tg-pack/v0). This file is data only.
+#
+# One command: an ad-hoc query, typed as the native sqlcmd takes it
+# (tg sqlcmd -S <server> -d <database> -Q "<query>"). tg does not parse SQL
+# (D49, D98): the connection's login decides what a query can read or change,
+# and tg tracks and logs every query. Read-only logins are recommended.
+schema: tg-pack/v0
+id: sqlcmd
+title: SQL Server (go-sqlcmd)
+adapter: cli
+
+# The word an agent types after `tg`.
+command: sqlcmd
+
+executable:
+  # go-sqlcmd v1.11.0's Windows zip holds sqlcmd.exe at its root. Linux
+  # (.tar.bz2) is not supported yet (D100).
+  windows: sqlcmd.exe
+  linux: sqlcmd
+  version:
+    args: ["--version"]
+    # Unverified: sqlcmd --version prints a banner, then
+    # "Version: <version>", perhaps with a v before the number.
+    pattern: 'Version:?\s+v?(\d+\.\d+\.\d+)'
+
+# What a command can act on. The server is the connection's host, one per
+# environment; the database is inside it.
+targets:
+  - kind: server
+    description: >-
+      A database server, named by its host name in lower case
+      (sql1.example.test), as -S/--server gives it: never an instance,
+      port, protocol prefix or list. It is the connection's host.
+    has_environments: true
+  - kind: database
+    description: >-
+      A database on the server, named by -d/--database-name (AppDb, ops-work).
+    parent: server
+
+connection:
+  # sqlcmd also finds its server in SQLCMDSERVER. The gateway sets it from
+  # the connection's host, and a command whose -S is another host is denied
+  # (connection.host.target), so the server the whitelist checked is the
+  # one sqlcmd reaches.
+  host:
+    env: SQLCMDSERVER
+    target: server
+  credential:
+    # D99: a SQL login, the connection's credential (never -U or -P, which
+    # would put the password in the argument list). Both come only from the
+    # connection's credential reference.
+    variables: [SQLCMDUSER, SQLCMDPASSWORD]
+  # D140 (values from go-sqlcmd v1.11.0's source): how
+  # the connection to the server is encrypted, chosen per connection by a
+  # tenant administrator, never by the caller (the grammar adds the flag
+  # from it; -N/--encrypt-connection is refused from the caller). Every
+  # value but default is go-sqlcmd's own canonical -N value, passed as it
+  # is as --encrypt-connection=<value>; default adds no flag.
+  #
+  # What each does, read from the source (cmd/sqlcmd/sqlcmd.go: -N's own
+  # default is "default", line 479; s, o, m map to strict, optional,
+  # mandatory, lines 770-779; pkg/sqlcmd/connect.go: "default" puts no
+  # encrypt into the connection string, lines 168-170; go-mssqldb v1.12.0,
+  # the version go-sqlcmd v1.11.0 pins, msdsn/conn_str.go parseTLS, lines
+  # 305-362, and tds.go, lines 1057 and 1264-1305):
+  #   default    no encrypt: EncryptionOff, and the server's certificate is
+  #              trusted without validation. TLS for the login packet only
+  #              (none at all when the server says it cannot encrypt), then
+  #              the session in clear.
+  #   optional   EncryptionOff, but the certificate is validated: TLS for
+  #              the login packet only (likewise), then the session in clear.
+  #   mandatory  EncryptionRequired: the whole session in TLS, the
+  #              certificate validated (-C, trust the certificate, is not
+  #              in the grammar); refused when the server cannot encrypt.
+  #   strict     EncryptionStrict (TDS 8): TLS before anything else, the
+  #              certificate always validated.
+  #   disable    EncryptionDisabled: no TLS at all; the login and every
+  #              result cross the network in clear.
+  # A server that speaks no TLS fails the handshake with no flag and with
+  # optional, and runs the query with disable. So a connection to such a
+  # server needs disable (threat model C28).
+  settings:
+    - name: encrypt
+      description: >-
+        How sqlcmd encrypts its connection to the server (go-sqlcmd's
+        --encrypt-connection). default adds no flag: TLS for the login
+        only (none when the server says it cannot encrypt), with the
+        server's certificate trusted unchecked, then the session in clear.
+        optional: the same, the certificate checked. mandatory: the whole session encrypted, the certificate
+        checked. strict: TDS 8 strict encryption, the certificate checked.
+        disable: no TLS at all, so the login and the results cross the
+        network in clear; only for test servers that cannot speak TLS.
+      values: [default, mandatory, strict, optional, disable]
+      default: default
+
+# D100: local mode on Windows only for now. A core in a container refuses
+# every sqlcmd connection with this reason.
+container:
+  refused: >-
+    SQL Server (sqlcmd) runs only in a local core on Windows for now: the
+    tool store has no Linux go-sqlcmd (D100); use a local core (mode 1)
+
+environment:
+  set:
+    NO_COLOR: "1"   # as for the other packs; harmless if go-sqlcmd ignores it
+  # Never set or passed through: they run a startup script, choose the
+  # database or another login, or start an editor or Azure sign-in.
+  never:
+    - SQLCMDINI
+    - SQLCMDDBNAME
+    - SQLCMDEDITOR
+    - SQLCMDUSEAAD
+    - OSQLSERVER
+    - OSQLUSER
+    - OSQLPASSWORD
+    - AZURE_CLIENT_ID
+    - AZURE_TENANT_ID
+    - AZURE_CLIENT_SECRET
+    - AZURE_CLIENT_CERTIFICATE_PATH
+    - AZURE_USERNAME
+    - AZURE_PASSWORD
+
+limits:
+  # Not measured: no query has run through tg yet.
+  timeout_seconds: 120
+  max_output_bytes: 2000000
+  concurrency: 4
+
+grammars:
+  - file: grammar/1.x.yaml
+    versions: ">=1.11.0 <2.0.0"
+
+tests:
+  - tests/commands.yaml
+
+# No onboarding block: its verify read is required, and the one command must
+# name a database (a required secondary target), which onboarding cannot
+# fill (docs/pack-format.md section 12); onboarding also types a command's
+# words, which a flags-only command does not take. Connect by hand
+# (docs/guide.md, "SQL Server and PostgreSQL").

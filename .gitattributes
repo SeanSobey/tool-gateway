@@ -1,0 +1,14 @@
+* text=auto eol=lf
+
+# Windows scripts keep CRLF line endings.
+*.ps1 text eol=crlf
+*.psm1 text eol=crlf
+*.psd1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# The image's files are read by Linux: LF, whatever the default above becomes.
+docker/entrypoint.sh text eol=lf
+docker/Dockerfile text eol=lf
+docker/Dockerfile.dockerignore text eol=lf
+docker/compose*.yaml text eol=lf

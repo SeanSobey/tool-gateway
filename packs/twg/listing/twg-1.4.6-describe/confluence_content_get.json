@@ -1,0 +1,52 @@
+{
+  "type": "describe_batch",
+  "ver": 1,
+  "detail": "compact",
+  "count": 1,
+  "results": [
+    {
+      "target": "confluence content get",
+      "ok": true,
+      "record": {
+        "cmd": "twg confluence content get",
+        "desc": "Read one or more Confluence content references (page, blogpost, whiteboard, database, folder, custom-content); up to 25 per call, with 5 concurrent reads. When --detail is omitted, the server picks a per-type default: summary for doc types, a requested format-specific body for supported non-doc types, or envelope-only metadata otherwise. Use --detail ai_summary for the nullable generated AI summary or --detail full for editing doc types; omit it for whiteboard, database, embed, and smart-link body formats.",
+        "args": [
+          "[url-or-id...]"
+        ],
+        "opts": [
+          "--detail <detail> — Detail level: summary (excerpt + counts), ai_summary (generated text …",
+          "--format <format> — Body format. Agentic doc types: html (default), md (alias: markdown; …",
+          "--include-metadata — Include extended metadata (author, version, total views, space-instru…",
+          "--reference-space <referenceSpace> — Containing space for exact content-title lookup; accepts a space ID, …",
+          "--access-link <accessLink> — Full HTTPS Confluence access link for this request",
+          "--id <id> — Matching content ID/key, ARI/URL, or uniquely scoped exact name/title.",
+          "--body-only — Output only the returned body value, without envelope or metadata. Us…",
+          "--draft — Fetch the draft version of a page or blogpost; required before updati…",
+          "--section <section> =[] — Return only the section under this heading, with its subsections; rep…"
+        ],
+        "required": [
+          "url-or-id (page_id, page_ari, url, exact_title_with_reference_space)"
+        ],
+        "rules": [
+          "Use a Confluence content ID, matching ARI/URL, or an exact title with --reference-space. Ambiguous/incomplete title lookups fail."
+        ],
+        "example": "twg confluence content get 12345",
+        "output": {
+          "primary": "data",
+          "fields": [
+            "data.id",
+            "data.type",
+            "data.title",
+            "data.status",
+            "data.spaceId",
+            "data.externalUrl",
+            "data.detail",
+            "data.snapshotToken"
+          ],
+          "summary": "auto",
+          "view": "@compact"
+        }
+      }
+    }
+  ]
+}

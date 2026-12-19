@@ -1,0 +1,188 @@
+# Grammar for the HashiCorp Consul CLI 2.x. Format: docs/pack-format.md
+# (tg-grammar/v0). Written by hand from consul 2.1.1's own help (listing/,
+# captured from the binary HashiCorp publishes) and its source at tag
+# v2.1.1 (command/flags/http.go, command/catalog/list/*, command/members,
+# command/helpers/helpers.go, api/api.go and api/catalog.go; read, never
+# built). Only what is listed here is accepted. Everything else is refused.
+#
+# Consul parses its flags with Go's standard flag package, so the grammar is
+# single-dash (D125): -name value, -name=value, and the same with two dashes,
+# rebuilt as -name. There are no short flags.
+#
+# Four reads: catalog datacenters, catalog nodes, catalog services, members.
+# Every command names its server with -http-addr: the Consul's host, in
+# lower case, with no scheme, port or path (format hostname). It is the
+# connection's host (pack.yaml, connection.host.target), so it picks the
+# connection when an environment has several (host-target routing) and is
+# whitelisted per environment. tg passes it to consul as -http-addr <host>
+# and sets no CONSUL_HTTP_ADDR: consul then reads the address as the host
+# alone, with its default scheme, http, and so port 80 (api/api.go:476-477
+# and 738-771; the request URL is built at 1064-1068). CONSUL_HTTP_SSL,
+# which would switch to https, never reaches consul (pack.yaml, never).
+#
+# The datacenter (-datacenter) is a target inside the server, whitelisted.
+# catalog nodes and catalog services must name it, so consul never falls
+# back to the agent's own datacenter unchecked. catalog datacenters takes
+# none: consul would only add ?dc= to /v1/catalog/datacenters, which lists
+# every datacenter whatever it names, so a -datacenter there would pass an
+# exact datacenter whitelist entry while reading all of them.
+# members has no -datacenter (it lists the agent's own pool).
+#
+# A Consul server may be older than this CLI. The four commands call HTTP
+# API v1 endpoints that Consul 1.8 already has (/v1/catalog/datacenters, /nodes, /services, /node/<node>,
+# /service/<service>, /v1/agent/members). -filter is a newer query
+# parameter (catalog nodes from Consul 1.4, agent members later); a server
+# that does not know it is expected to ignore it and return the whole list
+# (not checked against a server). -partition,
+# -namespace and -segment are Consul Enterprise and are forbidden anyway.
+schema: tg-grammar/v0
+pack: consul
+versions: ">=2.0.0 <3.0.0"
+flag_style: single_dash
+# consul's -filter reads a file for a value starting with @ and standard
+# input for a lone - (command/helpers/helpers.go, LoadDataSource): every
+# value starting with @ is refused, and -filter may not start with -.
+at_files: true
+
+shared_flags:
+  # The target flags.
+  server: {long: -http-addr, type: string, format: hostname, target: server}
+  datacenter: {long: -datacenter, type: string, format: consul-datacenter, target: datacenter}
+  # Accepted by consul on the catalog commands; command/flags/http.go reads
+  # it, but none of these four commands passes it to the API in 2.1.1, so it
+  # changes nothing. Allowed as consul documents it. (consul's -datacenter on
+  # catalog datacenters is left out of the grammar: unknown_flag.)
+  stale: {long: -stale, type: bool}
+
+  # The login and TLS are the connection's: a token over http would cross
+  # the network in clear (D131), and a file flag reads a local file.
+  token:
+    long: -token
+    type: string
+    forbidden: Puts an ACL token in the argument list; the token, if any, is the connection's credential (CONSUL_HTTP_TOKEN).
+  token_file:
+    long: -token-file
+    type: string
+    forbidden: Reads an ACL token from a local file; the token, if any, is the connection's credential.
+  ca_file:
+    long: -ca-file
+    type: string
+    forbidden: Reads a CA certificate from a local file; the connection to Consul is the connection's (http).
+  ca_path:
+    long: -ca-path
+    type: string
+    forbidden: Reads CA certificates from a local folder; the connection to Consul is the connection's (http).
+  client_cert:
+    long: -client-cert
+    type: string
+    forbidden: Reads a client certificate from a local file; the connection to Consul is the connection's (http).
+  client_key:
+    long: -client-key
+    type: string
+    forbidden: Reads a client key from a local file; the connection to Consul is the connection's (http).
+  tls_server_name:
+    long: -tls-server-name
+    type: string
+    forbidden: Changes the TLS server name; the connection to Consul is the connection's (http).
+  # Consul Enterprise tenancy: tg does not check it, and a whitelisted
+  # datacenter is the narrowest level tg checks.
+  partition:
+    long: -partition
+    type: string
+    forbidden: Names an admin partition (Consul Enterprise), which tg does not check.
+
+commands:
+  - path: catalog datacenters
+    summary: List the datacenters the Consul server knows.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:server]
+      # Lists every datacenter: names none, so an exact datacenter
+      # whitelist entry refuses it and only "*" lets it through (D56).
+      secondary: {kind: datacenter, from: []}
+    use: [server, stale, token, token_file, ca_file, ca_path, client_cert, client_key, tls_server_name]
+
+  - path: catalog nodes
+    summary: List the nodes registered in a datacenter, optionally only those running a service.
+    operation: read
+    risk: low
+    free_form: true
+    target:
+      required: true
+      from: [flag:server]
+      secondary:
+        kind: datacenter
+        required: true
+        from: [flag:datacenter]
+    use: [server, datacenter, stale, token, token_file, ca_file, ca_path, client_cert, client_key, tls_server_name, partition]
+    flags:
+      - {long: -detailed, type: bool}
+      # A Consul filter expression (Consul 1.4 and later), sent as the query
+      # parameter filter. Free-form: tg does not parse it. Never a file or
+      # standard input (at_files and refused_start).
+      - long: -filter
+        type: string
+        free_form: true
+        max_length: 1000
+        refused_start: {prefixes: ["-"]}
+      # A node name, or _agent; sent as a query parameter.
+      - {long: -near, type: string, format: consul-name}
+      # key=value, sent as a query parameter.
+      - {long: -node-meta, type: string, repeatable: true, max_length: 256}
+      # A service name; consul puts it in the URL path
+      # (/v1/catalog/service/<service>, api/catalog.go:264), so the format
+      # refuses a slash or anything else that could reach another endpoint.
+      - {long: -service, type: string, format: consul-name}
+
+  - path: catalog services
+    summary: List the services registered in a datacenter, optionally only those on one node.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:server]
+      secondary:
+        kind: datacenter
+        required: true
+        from: [flag:datacenter]
+    use: [server, datacenter, stale, token, token_file, ca_file, ca_path, client_cert, client_key, tls_server_name, partition]
+    flags:
+      # A node name or id; consul puts it in the URL path
+      # (/v1/catalog/node/<node>, api/catalog.go:297), so the format refuses
+      # a slash or anything else that could reach another endpoint.
+      - {long: -node, type: string, format: consul-name}
+      - {long: -node-meta, type: string, repeatable: true, max_length: 256}
+      - {long: -tags, type: bool}
+      - long: -namespace
+        type: string
+        forbidden: Names a namespace (Consul Enterprise), which tg does not check.
+
+  - path: members
+    summary: List the members of the Consul agent's own pool (its datacenter), with their status.
+    operation: read
+    risk: low
+    free_form: true
+    target:
+      required: true
+      from: [flag:server]
+      # members has no -datacenter: it lists the agent's own pool.
+      secondary: {kind: datacenter, from: []}
+    use: [server, token, token_file, ca_file, ca_path, client_cert, client_key, tls_server_name, partition]
+    flags:
+      - {long: -detailed, type: bool}
+      - long: -filter
+        type: string
+        free_form: true
+        max_length: 1000
+        refused_start: {prefixes: ["-"]}
+      # A Go regular expression consul matches against each member's status
+      # on this machine (alive, left, failed); linear time.
+      - {long: -status, type: string, max_length: 128}
+      - long: -segment
+        type: string
+        forbidden: Names a network segment (Consul Enterprise), which tg does not check.
+      - long: -wan
+        type: bool
+        forbidden: Lists the servers of every federated datacenter, past the datacenter whitelist.

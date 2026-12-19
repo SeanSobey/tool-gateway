@@ -1,0 +1,144 @@
+# Pack for Grafana, with Prometheus and Loki behind it, through Grafana's
+# `gcx` CLI (decision D53). Format: docs/pack-format.md (tg-pack/v0).
+# This file is data only.
+schema: tg-pack/v0
+id: gcx
+title: Grafana, Prometheus and Loki (gcx CLI)
+adapter: cli
+
+# The word an agent types after `tg`.
+command: gcx
+
+executable:
+  # A Go program of its own (cobra and pflag): no wrapper, no PATH needed.
+  windows: gcx.exe
+  linux: gcx
+  version:
+    args: ["--version"]
+    # gcx 1.9.1 printed "gcx version 1.9.1 built from 9e71d793a8e9 on ...".
+    pattern: 'gcx version (\d+\.\d+\.\d+)'
+
+# What a command can act on. The Grafana server is not a target: it is the
+# connection (GRAFANA_SERVER), one per environment, never named by the
+# caller. Inside it the datasource is the primary target, belonging to the
+# connection's environment, so a whitelist entry (environment, uid) means
+# that datasource on that environment's server (architecture.md section 9,
+# "Grafana datasources").
+targets:
+  - kind: datasource
+    description: >-
+      A Grafana datasource (a Prometheus or Loki behind Grafana's datasource
+      proxy), named by its uid, always passed with -d/--datasource or as the
+      uid argument. Never a name or a URL.
+    has_environments: true
+
+connection:
+  # gcx talks to the Grafana server in GRAFANA_SERVER. The gateway always
+  # sets it, to https://<the connection's upstream>, and never runs gcx for a
+  # connection without a valid upstream address. --context and --config,
+  # which would pick another server, are forbidden in the grammar.
+  host:
+    env: GRAFANA_SERVER
+    scheme: https
+  credential:
+    # One of two logins: Grafana basic auth, the login the backend
+    # tests proved (D52: a service login with no personal sign-in), or a
+    # service-account token. A connection's credential reference supplies
+    # exactly one set, whole: never both, never neither. Each comes only
+    # from the reference (the Windows Credential Manager, an env file under
+    # credentials.env_file_dirs, or in docker mode the volume store), never
+    # from the core's environment, and reaches only this run's environment.
+    one_of:
+      - variables: [GRAFANA_USER, GRAFANA_PASSWORD]
+      - variables: [GRAFANA_TOKEN]
+
+environment:
+  set:
+    NO_COLOR: "1"
+    GCX_TELEMETRY: disabled      # documented switch for its anonymous telemetry
+    DO_NOT_TRACK: "1"
+    GCX_NO_UPDATE_NOTIFIER: "1"
+    # A self-hosted Grafana needs an org id (without it gcx says "missing
+    # stacks.default.grafana.org-id"); 1 is the default org.
+    GRAFANA_ORG_ID: "1"
+  # Set by the gateway on every run: GCX_CONFIG names an empty config file
+  # ("{}") the core writes into the run's own working folder, so gcx reads
+  # that file and never the developer's own config (whose current context
+  # could name another server, switch TLS checks off or bring a token). The
+  # gateway runs gcx with GCX_CONFIG on a "{}" file.
+  gateway:
+    GCX_CONFIG: empty_config
+  # Never set or passed through: they choose the server or context, carry a
+  # credential, or auto-approve deletions. (GRAFANA_TOKEN is a credential
+  # variable; the loader refuses it in set and pass.)
+  never:
+    - GCX_CONTEXT
+    - GRAFANA_TLS_CA_FILE
+    - GCX_AUTO_APPROVE
+
+limits:
+  # Queries are bounded by
+  # the time and output limits here; logs query also by --limit.
+  timeout_seconds: 120
+  max_output_bytes: 2000000
+  concurrency: 4
+
+grammars:
+  - file: grammar/1.x.yaml
+    versions: ">=1.9.1 <2.0.0"
+
+tests:
+  - tests/commands.yaml
+
+# Guided set-up of a connection (decision D71; docs/pack-format.md
+# section 12). Data only, read by the core's onboarding and its front ends.
+# gcx takes the same credential variables in every mode.
+onboarding:
+  # An invented host of the kind the connection's host is, shown as the
+  # example where the person types it.
+  host_example: grafana.example.test
+  credential_help:
+    local: &gcx-help
+      text: >-
+        Your Grafana login (user name and password), or a token of a Grafana
+        service account with the Viewer role, made under Administration,
+        Service accounts. The same in every mode.
+      # Unverified: Grafana's service accounts page path.
+      link: "https://<host>/org/serviceaccounts"
+    docker: *gcx-help
+  variables:
+    - name: GRAFANA_USER
+      prompt: Your Grafana user name
+    - name: GRAFANA_PASSWORD
+      prompt: Your Grafana password
+    - name: GRAFANA_TOKEN
+      prompt: The Grafana service-account token (Viewer role)
+  choices:
+    - Grafana user name and password (basic auth)
+    - Grafana service-account token
+  verify:
+    command: datasources list
+    args: [--output, json]
+  targets_from:
+    - kind: datasource
+      command: datasources list
+      args: [--output, json]
+      # Unverified: a run against a real instance recorded each datasource's fields (uid,
+      # name, type...) but not whether the answer is a list at the top.
+      items: $
+      value: uid
+      label: name
+  default_reads:
+    - datasources list
+    - datasources get
+    - datasources health
+    - metrics query
+    - metrics labels
+    - metrics series
+    - metrics metadata
+    - metrics list-names
+    - logs query
+    - logs labels
+    - logs series
+    - logs metrics
+    - logs query-patterns

@@ -1,0 +1,449 @@
+# Sample commands for the consul pack and what the gateway must do with each.
+# `args` is what the agent typed after `tg consul`. Hosts and datacenters are
+# invented. consul reads its flags as Go's flag package does (single-dash,
+# D125): -name value, -name=value and the two-dash forms are one flag, and
+# every rebuilt list writes -name.
+schema: tg-pack-tests/v0
+pack: consul
+grammar: grammar/2.x.yaml
+
+cases:
+  # Accepted forms.
+  - name: catalog datacenters on a server
+    args: [catalog, datacenters, -http-addr, consul.example.test]
+    expect: accept
+    command: catalog datacenters
+    target: { kind: server, value: consul.example.test }
+    secondary_target: { kind: datacenter }
+    backend_args: [catalog, datacenters, -http-addr, consul.example.test]
+
+  - name: catalog datacenters, two dashes and an equals sign, with -stale
+    args: [catalog, datacenters, --http-addr=consul.example.test, -stale]
+    expect: accept
+    target: { kind: server, value: consul.example.test }
+    secondary_target: { kind: datacenter }
+    backend_args: [catalog, datacenters, -http-addr, consul.example.test, -stale]
+
+  - name: catalog datacenters naming a datacenter, which would read every one past an exact entry
+    args: [catalog, datacenters, -http-addr, consul.example.test, -datacenter, dc1]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: catalog datacenters naming a datacenter, two dashes and an equals sign
+    args: [catalog, datacenters, --http-addr=consul.example.test, --datacenter=dc1]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: catalog nodes, flags in another order, rebuilt in grammar order
+    args: [catalog, nodes, -detailed, -datacenter, dc1, -http-addr, consul.example.test]
+    expect: accept
+    command: catalog nodes
+    target: { kind: server, value: consul.example.test }
+    secondary_target: { kind: datacenter, value: dc1 }
+    backend_args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -detailed]
+
+  - name: catalog nodes with every allowed flag
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, acme-like_dc-2, -service, web, -near, _agent, -node-meta, rack=a, --node-meta=zone=b, -filter, 'Meta.rack == "a"', -stale]
+    expect: accept
+    secondary_target: { kind: datacenter, value: acme-like_dc-2 }
+    backend_args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, acme-like_dc-2, -stale, -filter, 'Meta.rack == "a"', -near, _agent, -node-meta, rack=a, -node-meta, zone=b, -service, web]
+
+  - name: catalog services on one node, with tags
+    args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, -node, node-web-01.lab, -tags]
+    expect: accept
+    command: catalog services
+    target: { kind: server, value: consul.example.test }
+    secondary_target: { kind: datacenter, value: dc1 }
+    backend_args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, -node, node-web-01.lab, -tags]
+
+  - name: catalog services on a node named by its id
+    args: [catalog, services, -http-addr=consul.example.test, -datacenter=dc1, -node=0f6e1c2a-5b3d-4e7f-9a8b-1c2d3e4f5a6b, -node-meta, role=api]
+    expect: accept
+    backend_args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, -node, 0f6e1c2a-5b3d-4e7f-9a8b-1c2d3e4f5a6b, -node-meta, role=api]
+
+  - name: members of the agent's pool
+    args: [members, -http-addr, consul.example.test]
+    expect: accept
+    command: members
+    target: { kind: server, value: consul.example.test }
+    secondary_target: { kind: datacenter }
+    backend_args: [members, -http-addr, consul.example.test]
+
+  - name: members with a status, a filter and detail
+    args: [members, --http-addr, consul.example.test, -status, "alive|failed", -detailed, -filter, 'Tags.role == "server"']
+    expect: accept
+    backend_args: [members, -http-addr, consul.example.test, -detailed, -filter, 'Tags.role == "server"', -status, "alive|failed"]
+
+  - name: a bool set to false is left out
+    args: [members, -http-addr, consul.example.test, -detailed=false]
+    expect: accept
+    backend_args: [members, -http-addr, consul.example.test]
+
+  - name: a value that starts with a dash is joined
+    args: [members, -http-addr, consul.example.test, -status, -x]
+    expect: accept
+    backend_args: [members, -http-addr, consul.example.test, -status=-x]
+
+  - name: a value that looks like a flag of the command is a value
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -node-meta, -detailed]
+    expect: accept
+    backend_args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -node-meta=-detailed]
+
+  - name: help as a value is joined, so consul never reads it as its own -h
+    args: [members, -http-addr, consul.example.test, -status, -h]
+    expect: accept
+    backend_args: [members, -http-addr, consul.example.test, -status=-h]
+
+  - name: the end of flags with nothing after it
+    args: [members, -http-addr, consul.example.test, --]
+    expect: accept
+    backend_args: [members, -http-addr, consul.example.test]
+
+  - name: an IP address is a host name to the grammar; routing and the whitelist decide
+    args: [members, -http-addr, 10.0.0.5]
+    expect: accept
+    target: { kind: server, value: 10.0.0.5 }
+    backend_args: [members, -http-addr, 10.0.0.5]
+
+  # The server: always named, a plain lower-case host name, never a URL.
+  - name: no server
+    args: [catalog, datacenters]
+    expect: refuse
+    reason: target_missing
+
+  - name: no server on members
+    args: [members, -detailed]
+    expect: refuse
+    reason: target_missing
+
+  - name: the server as a URL
+    args: [members, -http-addr, "http://consul.example.test"]
+    expect: refuse
+    reason: bad_format
+
+  - name: the server with a port
+    args: [members, -http-addr, "consul.example.test:8500"]
+    expect: refuse
+    reason: bad_format
+
+  - name: the server as an https URL with a port
+    args: [members, -http-addr, "https://consul.example.test:8501"]
+    expect: refuse
+    reason: bad_format
+
+  - name: the server as a unix socket
+    args: [members, -http-addr, "unix:///tmp/consul.sock"]
+    expect: refuse
+    reason: bad_format
+
+  - name: the server as an IP address with a port
+    args: [members, -http-addr, "10.0.0.5:8500"]
+    expect: refuse
+    reason: bad_format
+
+  - name: the server as an IPv6 address
+    args: [members, -http-addr, "[::1]"]
+    expect: refuse
+    reason: bad_format
+
+  - name: the server in upper case
+    args: [members, -http-addr, CONSUL.example.test]
+    expect: refuse
+    reason: bad_format
+
+  - name: the server with a path, a reverse-proxy prefix to consul
+    args: [members, -http-addr, "consul.example.test/v1/kv"]
+    expect: refuse
+    reason: bad_format
+
+  - name: the server with a user name
+    args: [members, -http-addr, "user@consul.example.test"]
+    expect: refuse
+    reason: bad_format
+
+  - name: the server that starts with a dash
+    args: [members, -http-addr=-consul.example.test]
+    expect: refuse
+    reason: bad_format
+
+  - name: the server as a file
+    args: [members, -http-addr, "@addr.txt"]
+    expect: refuse
+    reason: bad_format
+
+  - name: the server twice
+    args: [members, -http-addr, consul.example.test, --http-addr, other.example.test]
+    expect: refuse
+    reason: repeated_flag
+
+  # The datacenter: required on nodes and services, a plain lower-case name.
+  - name: catalog nodes without a datacenter
+    args: [catalog, nodes, -http-addr, consul.example.test]
+    expect: refuse
+    reason: target_missing
+
+  - name: catalog services without a datacenter
+    args: [catalog, services, -http-addr, consul.example.test, -tags]
+    expect: refuse
+    reason: target_missing
+
+  - name: a datacenter in upper case
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, DC1]
+    expect: refuse
+    reason: bad_format
+
+  - name: a datacenter with a dot
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc.1]
+    expect: refuse
+    reason: bad_format
+
+  - name: a datacenter with a slash
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, "dc1/x"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a datacenter with a query
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, "dc1&dc=dc2"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a datacenter that starts with a dash
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter=-dc1]
+    expect: refuse
+    reason: bad_format
+
+  - name: a datacenter with a space
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, "dc 1"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a datacenter of 65 characters
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, "a1234567890123456789012345678901234567890123456789012345678901234"]
+    expect: refuse
+    reason: bad_format
+
+  - name: an empty datacenter
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter=]
+    expect: refuse
+    reason: bad_format
+
+  - name: a datacenter on members, which has none
+    args: [members, -http-addr, consul.example.test, -datacenter, dc1]
+    expect: refuse
+    reason: unknown_flag
+
+  # Names consul puts into the URL path.
+  - name: a service name with a slash, toward another endpoint
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -service, "../../kv/x"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a node name with a slash
+    args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, -node, "web/../../../agent/self"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a node name of two dots
+    args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, -node, ".."]
+    expect: refuse
+    reason: bad_format
+
+  - name: a service name with a query
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -service, "web?dc=dc2"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a service name with an escaped slash
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -service, "web%2F..%2Fkv"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a near node that starts with a dash
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -near=-x]
+    expect: refuse
+    reason: bad_format
+
+  # The filter: free-form, never a file or standard input.
+  - name: the filter from a file
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -filter, "@filter.txt"]
+    expect: refuse
+    reason: bad_format
+
+  - name: the filter from standard input
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -filter, "-"]
+    expect: refuse
+    reason: bad_format
+
+  - name: the filter from standard input, joined
+    args: [members, -http-addr, consul.example.test, -filter=-]
+    expect: refuse
+    reason: bad_format
+
+  - name: the filter starting with a dash after spaces
+    args: [members, -http-addr, consul.example.test, -filter, "  -x"]
+    expect: refuse
+    reason: bad_format
+
+  - name: the filter from a file, joined with two dashes
+    args: [members, -http-addr, consul.example.test, --filter=@f]
+    expect: refuse
+    reason: bad_format
+
+  - name: a filter on catalog services, which has none
+    args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, -filter, "x"]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: a filter too long
+    args: [members, -http-addr, consul.example.test, -filter, "Name == \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""]
+    expect: refuse
+    reason: out_of_range
+
+  - name: a node-meta value from a file
+    args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, -node-meta, "@meta"]
+    expect: refuse
+    reason: bad_format
+
+  # Hostile characters, written as escapes.
+  - name: a bidirectional control in the filter
+    args: [members, -http-addr, consul.example.test, -filter, "Name == \u202Ex"]
+    expect: refuse
+    reason: bad_format
+
+  - name: an isolate in a node-meta value
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -node-meta, "rack=a\u2066b"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a right-to-left mark in the status
+    args: [members, -http-addr, consul.example.test, -status, "al\u200Five"]
+    expect: refuse
+    reason: bad_format
+
+  - name: an escape character in the filter
+    args: [members, -http-addr, consul.example.test, -filter, "Name == \x1b[31mx"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a bidirectional control in the server
+    args: [members, -http-addr, "consul\u202E.example.test"]
+    expect: refuse
+    reason: bad_format
+
+  - name: an en dash is not a dash, so the flag is a positional
+    args: [members, "\u2013http-addr", consul.example.test]
+    expect: refuse
+    reason: unexpected_argument
+
+  # Every forbidden flag, in the one-dash, two-dash and joined forms.
+  - {name: "-token", args: [catalog, datacenters, -http-addr, consul.example.test, -token, x], expect: refuse, reason: forbidden_flag}
+  - {name: "--token", args: [catalog, datacenters, -http-addr, consul.example.test, --token, x], expect: refuse, reason: forbidden_flag}
+  - {name: "-token=", args: [catalog, datacenters, -http-addr, consul.example.test, -token=x], expect: refuse, reason: forbidden_flag}
+  - {name: "-token-file", args: [members, -http-addr, consul.example.test, -token-file, t.txt], expect: refuse, reason: forbidden_flag}
+  - {name: "--token-file", args: [members, -http-addr, consul.example.test, --token-file, t.txt], expect: refuse, reason: forbidden_flag}
+  - {name: "-token-file=", args: [members, -http-addr, consul.example.test, -token-file=t.txt], expect: refuse, reason: forbidden_flag}
+  - {name: "-ca-file", args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -ca-file, ca.pem], expect: refuse, reason: forbidden_flag}
+  - {name: "--ca-file", args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, --ca-file, ca.pem], expect: refuse, reason: forbidden_flag}
+  - {name: "-ca-file=", args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -ca-file=ca.pem], expect: refuse, reason: forbidden_flag}
+  - {name: "-ca-path", args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, -ca-path, certs], expect: refuse, reason: forbidden_flag}
+  - {name: "--ca-path", args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, --ca-path, certs], expect: refuse, reason: forbidden_flag}
+  - {name: "-ca-path=", args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, -ca-path=certs], expect: refuse, reason: forbidden_flag}
+  - {name: "-client-cert", args: [members, -http-addr, consul.example.test, -client-cert, c.pem], expect: refuse, reason: forbidden_flag}
+  - {name: "--client-cert", args: [members, -http-addr, consul.example.test, --client-cert, c.pem], expect: refuse, reason: forbidden_flag}
+  - {name: "-client-cert=", args: [members, -http-addr, consul.example.test, -client-cert=c.pem], expect: refuse, reason: forbidden_flag}
+  - {name: "-client-key", args: [catalog, datacenters, -http-addr, consul.example.test, -client-key, k.pem], expect: refuse, reason: forbidden_flag}
+  - {name: "--client-key", args: [catalog, datacenters, -http-addr, consul.example.test, --client-key, k.pem], expect: refuse, reason: forbidden_flag}
+  - {name: "-client-key=", args: [catalog, datacenters, -http-addr, consul.example.test, -client-key=k.pem], expect: refuse, reason: forbidden_flag}
+  - {name: "-tls-server-name", args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -tls-server-name, other.example.test], expect: refuse, reason: forbidden_flag}
+  - {name: "--tls-server-name", args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, --tls-server-name, other.example.test], expect: refuse, reason: forbidden_flag}
+  - {name: "-tls-server-name=", args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -tls-server-name=other.example.test], expect: refuse, reason: forbidden_flag}
+  - {name: "-wan", args: [members, -http-addr, consul.example.test, -wan], expect: refuse, reason: forbidden_flag}
+  - {name: "--wan", args: [members, -http-addr, consul.example.test, --wan], expect: refuse, reason: forbidden_flag}
+  - {name: "-wan=true", args: [members, -http-addr, consul.example.test, -wan=true], expect: refuse, reason: forbidden_flag}
+  - {name: "-wan=false", args: [members, -http-addr, consul.example.test, -wan=false], expect: refuse, reason: forbidden_flag}
+  - {name: "-partition", args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -partition, default], expect: refuse, reason: forbidden_flag}
+  - {name: "--partition", args: [members, -http-addr, consul.example.test, --partition, default], expect: refuse, reason: forbidden_flag}
+  - {name: "-partition=", args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, -partition=default], expect: refuse, reason: forbidden_flag}
+  - {name: "-namespace", args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, -namespace, default], expect: refuse, reason: forbidden_flag}
+  - {name: "--namespace", args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, --namespace, default], expect: refuse, reason: forbidden_flag}
+  - {name: "-namespace=", args: [catalog, services, -http-addr, consul.example.test, -datacenter, dc1, -namespace=default], expect: refuse, reason: forbidden_flag}
+  - {name: "-segment", args: [members, -http-addr, consul.example.test, -segment, alpha], expect: refuse, reason: forbidden_flag}
+  - {name: "--segment", args: [members, -http-addr, consul.example.test, --segment, alpha], expect: refuse, reason: forbidden_flag}
+  - {name: "-segment=", args: [members, -http-addr, consul.example.test, -segment=alpha], expect: refuse, reason: forbidden_flag}
+
+  # Flags a command does not have.
+  - name: the namespace on catalog nodes, which does not take one
+    args: [catalog, nodes, -http-addr, consul.example.test, -datacenter, dc1, -namespace, default]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: -stale on members, which does not take it
+    args: [members, -http-addr, consul.example.test, -stale]
+    expect: refuse
+    reason: unknown_flag
+
+  # The parser's own rules in this grammar.
+  - name: help is not a flag of the grammar
+    args: [members, -http-addr, consul.example.test, -h]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: -help is not a flag of the grammar
+    args: [catalog, datacenters, -help]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: three dashes
+    args: [members, ---http-addr, consul.example.test]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: a name in another case
+    args: [members, -HTTP-ADDR, consul.example.test]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: a flag abbreviation
+    args: [members, -http, consul.example.test]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: a positional
+    args: [members, -http-addr, consul.example.test, extra]
+    expect: refuse
+    reason: unexpected_argument
+
+  - name: a flag after the end of flags
+    args: [members, -http-addr, consul.example.test, --, -detailed]
+    expect: refuse
+    reason: unexpected_argument
+
+  - name: a bool given a word
+    args: [catalog, datacenters, -http-addr, consul.example.test, -stale=yes]
+    expect: refuse
+    reason: bad_format
+
+  - name: a flag with no value at the end
+    args: [members, -http-addr]
+    expect: refuse
+    reason: missing_argument
+
+  - name: a write command
+    args: [kv, put, -http-addr, consul.example.test, a, b]
+    expect: refuse
+    reason: unknown_command
+
+  - name: a read outside the grammar
+    args: [kv, get, -http-addr, consul.example.test, a]
+    expect: refuse
+    reason: unknown_command
+
+  - name: catalog alone
+    args: [catalog]
+    expect: refuse
+    reason: unknown_command
+
+  - name: a flag before the command words
+    args: [-http-addr, consul.example.test, members]
+    expect: refuse
+    reason: unknown_command

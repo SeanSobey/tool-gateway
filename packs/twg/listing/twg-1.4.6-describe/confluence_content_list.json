@@ -1,0 +1,27 @@
+{
+  "type": "describe_batch",
+  "ver": 1,
+  "detail": "compact",
+  "count": 1,
+  "results": [
+    {
+      "target": "confluence content list",
+      "ok": true,
+      "record": {
+        "cmd": "twg confluence content list",
+        "desc": "List Confluence content in a space",
+        "opts": [
+          "--content-type <contentType> {page|live_doc|blogpost|whiteboard|database|embed|smart_link|folder|slide} =\"page\" — Content type. Defaults to page. Allowed: page, live_doc, blogpost, wh…",
+          "--space <space> (required) — Confluence space ID, key, matching ARI/URL, or selected-site exact na…",
+          "--status <status> {current|archived} =\"current\" — Content status filter: current or archived",
+          "--limit <limit> — Maximum number of results",
+          "--cursor <cursor> — Pagination cursor"
+        ],
+        "required": [
+          "--space"
+        ],
+        "example": "twg confluence content list --space ENG --status archived"
+      }
+    }
+  ]
+}

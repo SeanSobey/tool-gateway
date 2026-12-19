@@ -1,0 +1,73 @@
+/* The brand contract: every variable a brand's `brand.css` must or may set, with its
+   default. This is the one place the list is kept (ui/README.md, "Brands", repeats it for
+   people writing a brand).
+
+   The UI loads `./brand/brand.css` at start (index.html), from the brand folder the core
+   serves, or the default brand built in (public/brand/). The defaults below sit in a
+   cascade layer, so a brand's unlayered values win whatever order the sheets load in.
+
+   A brand MUST set:
+     --brand               the brand colour: logo-like accents, focus rings, active marks.
+                           At least 3:1 against --surface in each theme it is used in.
+   A brand MAY set (each is derived from --brand when left out):
+     --brand-strong        fill of primary buttons and toggles; --on-brand text on it
+                           needs 4.5:1.
+     --brand-text          brand-coloured text and links; 4.5:1 on --surface, --surface-2
+                           and --accent-soft.
+     --brand-ink           a deeper brand tone for small marks.
+     --on-brand            text and icons on brand fills (default white).
+     --accent              a second accent (default: --brand).
+     --accent-soft         tinted background of selected rows, chips and soft badges.
+     --grad-brand          gradient of brand fills (bars, avatars, progress).
+     --grad-brand-strong   gradient of primary buttons.
+     --grad-brand-soft     faint tint of panel headers.
+     --grad-page           the glow behind the page.
+     --glow-brand          shadow ring of highlighted brand elements.
+     --glow-focus          focus ring of inputs.
+     --font-ui             the UI font stack (default Inter, bundled with the app); a
+                           brand that changes it loads its own font in brand.css.
+
+   Values a brand sets in `:root` apply in both themes unless it also sets them for dark
+   (`@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){...}}` and
+   `:root[data-theme="dark"]{...}`). The derived defaults below already adapt to dark.
+*/
+
+@layer brand-defaults {
+  :root {
+    --brand:#2f6fe0;
+    --on-brand:#ffffff;
+    --brand-ink:color-mix(in oklab,var(--brand) 82%,black);
+    --brand-strong:color-mix(in oklab,var(--brand) 78%,black);
+    --brand-text:color-mix(in oklab,var(--brand) 72%,black);
+    --accent:var(--brand);
+    --accent-soft:color-mix(in oklab,var(--brand) 12%,var(--surface));
+    --grad-brand:linear-gradient(135deg,var(--brand) 0%,color-mix(in oklab,var(--brand) 78%,white) 100%);
+    --grad-brand-strong:linear-gradient(135deg,var(--brand-strong) 0%,var(--brand-ink) 100%);
+    --grad-brand-soft:linear-gradient(135deg,color-mix(in srgb,var(--brand) 10%,transparent) 0%,color-mix(in srgb,var(--brand) 3%,transparent) 60%,transparent 100%);
+    --grad-page:radial-gradient(1200px 500px at 85% -120px,color-mix(in srgb,var(--brand) 7%,transparent),transparent 70%);
+    --glow-brand:0 0 0 1px color-mix(in srgb,var(--brand) 28%,transparent),0 6px 24px color-mix(in srgb,var(--brand) 22%,transparent);
+    --glow-focus:0 0 0 3px color-mix(in srgb,var(--brand) 35%,transparent);
+    /* The packaged variable font registers as "Inter Variable". */
+    --font-ui:"Inter Variable",var(--sans);
+  }
+
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    --brand:#6b95f0;
+    --brand-ink:color-mix(in oklab,var(--brand) 75%,white);
+    --brand-text:color-mix(in oklab,var(--brand) 60%,white);
+    --grad-brand-soft:linear-gradient(135deg,color-mix(in srgb,var(--brand) 16%,transparent) 0%,color-mix(in srgb,var(--brand) 4%,transparent) 60%,transparent 100%);
+    --grad-page:radial-gradient(1200px 500px at 85% -120px,color-mix(in srgb,var(--brand) 10%,transparent),transparent 70%);
+    --glow-brand:0 0 0 1px color-mix(in srgb,var(--brand) 40%,transparent),0 6px 28px color-mix(in srgb,var(--brand) 25%,transparent);
+    --glow-focus:0 0 0 3px color-mix(in srgb,var(--brand) 45%,transparent);
+  }}
+
+  :root[data-theme="dark"]{
+    --brand:#6b95f0;
+    --brand-ink:color-mix(in oklab,var(--brand) 75%,white);
+    --brand-text:color-mix(in oklab,var(--brand) 60%,white);
+    --grad-brand-soft:linear-gradient(135deg,color-mix(in srgb,var(--brand) 16%,transparent) 0%,color-mix(in srgb,var(--brand) 4%,transparent) 60%,transparent 100%);
+    --grad-page:radial-gradient(1200px 500px at 85% -120px,color-mix(in srgb,var(--brand) 10%,transparent),transparent 70%);
+    --glow-brand:0 0 0 1px color-mix(in srgb,var(--brand) 40%,transparent),0 6px 28px color-mix(in srgb,var(--brand) 25%,transparent);
+    --glow-focus:0 0 0 3px color-mix(in srgb,var(--brand) 45%,transparent);
+  }
+}

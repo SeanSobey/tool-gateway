@@ -1,0 +1,4 @@
+.badge.health{gap:7px}
+.health-dot{position:relative;width:7px;height:7px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.health-dot.live::after{content:"";position:absolute;inset:0;border-radius:50%;background:currentColor;
+  animation:pulse-ring var(--pulse-dur) var(--ease-out) infinite}

@@ -1,0 +1,64 @@
+# tg core in local Docker mode (mode 2): one developer's core, on their own machine and
+# their own credentials. A guard-rail, not a boundary: anything that can run `docker` can
+# reach into the container. docker/README.md has the steps; docs/guide.md, "Local Docker
+# mode", the whole picture.
+#
+# Set these before `docker compose up` (each a folder or file on this machine):
+#   TG_CONFIG      config.yaml for the core (examples/config.docker.yaml), mounted read-only
+#   TG_CLIENT_DIR  an empty folder the core writes its token and certificate into; point
+#                  the host's tg at it with TG_CORE_DIR. The only folder it writes to.
+#   TG_ENV_DIR     a folder of env files holding your credentials, mounted read-only
+# Optional:
+#   TG_IMAGE       the image to run (default tg:local)
+# To mount a TLS-inspecting network's CA, add compose.ca.yaml (-f compose.yaml -f compose.ca.yaml).
+services:
+  core:
+    image: ${TG_IMAGE:-tg:local}
+    # The image's user. On a Linux host, use your own uid and gid instead, so the client
+    # folder the core writes is readable by you (and build the image with the same
+    # --build-arg TG_UID/TG_GID): user: "${UID}:${GID}". docker/README.md says why.
+    user: "10001:10001"
+    read_only: true
+    # Empty at every start: /tmp (the entrypoint builds the trust stores in it) and the
+    # core's own home, which a backend's version probe writes to (sf keeps ~/.sf there).
+    # Each connection runs with its own home on the volume instead. mode=1777: a tmpfs
+    # otherwise takes the image folder's mode (0700) with root as owner, which no user can write.
+    tmpfs:
+      - /tmp
+      - /home/tg:mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # A small init as process 1, so processes a backend leaves behind are reaped.
+    init: true
+    restart: unless-stopped
+    # The host's loopback address only: the core is for this machine.
+    ports:
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - tg-state:/var/lib/tg
+      - ${TG_CONFIG:?set TG_CONFIG to your config.yaml}:/var/lib/tg/config.yaml:ro
+      - ${TG_CLIENT_DIR:?set TG_CLIENT_DIR to the client folder}:/tg-client
+      - ${TG_ENV_DIR:?set TG_ENV_DIR to your env-file folder}:/run/tg-env:ro
+    # Healthy when the core completes a TLS handshake with the certificate it wrote into
+    # the client folder. No token is sent (none is needed for a handshake), and unlike a
+    # bare TCP connect it leaves no "TLS handshake error" in the core's log every time.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          const t=require("tls"),f=require("fs");let ok=false;
+          const s=t.connect({host:"127.0.0.1",port:8443,servername:"localhost",
+          ca:f.readFileSync("/tg-client/core.crt"),checkServerIdentity:()=>undefined},
+          ()=>{ok=true;s.end()});
+          s.on("close",()=>process.exit(ok?0:1));s.on("error",()=>process.exit(1));
+          s.setTimeout(5000,()=>process.exit(1));
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+
+volumes:
+  tg-state:

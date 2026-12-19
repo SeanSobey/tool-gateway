@@ -1,0 +1,45 @@
+{
+  "type": "describe_batch",
+  "ver": 1,
+  "detail": "compact",
+  "count": 1,
+  "results": [
+    {
+      "target": "jira workitem search",
+      "ok": true,
+      "record": {
+        "cmd": "twg jira workitem search",
+        "desc": "Jira-only text discovery backed by `POST /rest/api/3/search/jql`, ordered by most recently updated",
+        "args": [
+          "<text...> (required)"
+        ],
+        "opts": [
+          "--after <after> — Pagination cursor — fetch results after this cursor",
+          "--first <first> — Maximum number of results to return (page size)",
+          "--fields <fields> — Comma-separated Jira REST fields to include, such as summary,status,a…",
+          "--limit <limit> — Maximum number of work items to return; alias for --first"
+        ],
+        "required": [
+          "text (jira_text)"
+        ],
+        "rules": [
+          "Jira workitem search performs Jira-only fuzzy text discovery through safely generated JQL ordered by updated DESC.",
+          "Use workitem query for explicit JQL and rovo search --app jira for semantic Rovo discovery."
+        ],
+        "example": "twg jira workitem search \"login failures\" --site hello --limit 20",
+        "output": {
+          "primary": "data.issues",
+          "fields": [
+            "data.issues.key",
+            "data.issues.summary",
+            "data.issues.status",
+            "data.issues.url",
+            "data.issues.updated"
+          ],
+          "summary": "stats",
+          "view": "@compact"
+        }
+      }
+    }
+  ]
+}

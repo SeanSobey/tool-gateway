@@ -1,0 +1,141 @@
+# Pack for HashiCorp Consul through its CLI (decisions D125, D126,
+# D131 and D133). Format: docs/pack-format.md (tg-pack/v0). This file is
+# data only.
+#
+# Four reads of a Consul: the datacenters, nodes and services in its
+# catalog, and its members. A limitation of the pack: it speaks plain http
+# on port 80 (D131, D133), so a Consul behind TLS needs a TLS-terminating
+# proxy in front, and it advises against giving a token. One connection per Consul, several in an
+# environment, and a command names its Consul with -http-addr, which picks
+# the connection (host-target routing).
+schema: tg-pack/v0
+id: consul
+title: Consul (HashiCorp CLI)
+adapter: cli
+
+# The word an agent types after `tg`.
+command: consul
+
+executable:
+  # The Windows zip from HashiCorp's releases holds consul.exe at its root.
+  windows: consul.exe
+  linux: consul
+  version:
+    # consul --version prints "Consul v2.1.1", then the revision, build
+    # date and protocol lines (listing/version.txt).
+    args: ["--version"]
+    pattern: 'Consul v(\d+\.\d+\.\d+)'
+
+# What a command can act on. The server is the Consul, the
+# connection's host; the datacenter is inside it.
+targets:
+  - kind: server
+    description: >-
+      A Consul server, named by its host name in lower case
+      (consul.example.test), as -http-addr gives it: never a URL, scheme,
+      port or path. It is the connection's host; the pack speaks plain http to
+      it on port 80 (a limitation of the pack).
+    has_environments: true
+  - kind: datacenter
+    description: >-
+      A Consul datacenter on the server, named by -datacenter in lower case
+      (dc1).
+    parent: server
+
+connection:
+  # The server is the command's -http-addr, which must be the connection's
+  # host (a command whose -http-addr is another host is denied, and with
+  # several connections in an environment it picks the one it runs on).
+  # The gateway passes it as -http-addr <host> and sets no CONSUL_HTTP_ADDR,
+  # so the address consul uses is exactly the host the whitelist checked.
+  host:
+    target: server
+  credential:
+    # D126: an ACL token is optional. A Consul without ACLs answers reads
+    # with no token (its anonymous view). The pack speaks plain
+    # http, so a token would cross the network in
+    # clear: the onboarding help says not to give one (D131).
+    optional_variables: [CONSUL_HTTP_TOKEN]
+
+environment:
+  set:
+    NO_COLOR: "1"            # as for the other packs; harmless if consul ignores it
+    CHECKPOINT_DISABLE: "1"  # HashiCorp's update check; these commands make none
+  # Never set or passed through: each would choose the server, its scheme or
+  # protocol, a TLS file or check, a login, a token or token file, a tenancy
+  # or a browser sign-in. From api/api.go (25-96) and the CONSUL_ names in
+  # consul 2.1.1's Windows binary that the CLI reads for a connection, a
+  # login or TLS (the binary's other CONSUL_ strings are the web UI's
+  # template names, iptables chains and agent settings, which no command of
+  # this grammar reads). Every CONSUL_ variable here but the token.
+  never:
+    - CONSUL_HTTP_ADDR
+    - CONSUL_HTTP_SSL
+    - CONSUL_HTTP_SSL_VERIFY
+    - CONSUL_HTTP_TOKEN_FILE
+    - CONSUL_HTTP_AUTH
+    - CONSUL_HTTP_PROTOCOL
+    - CONSUL_HTTP_MAX_CONNECTIONS
+    - CONSUL_CACERT
+    - CONSUL_CAPATH
+    - CONSUL_CLIENT_CERT
+    - CONSUL_CLIENT_KEY
+    - CONSUL_TLS_SERVER_NAME
+    - CONSUL_GRPC_ADDR
+    - CONSUL_GRPC_CACERT
+    - CONSUL_GRPC_CAPATH
+    - CONSUL_GRPC_TOKEN
+    - CONSUL_GRPC_TOKEN_FILE
+    - CONSUL_GRPC_TLS
+    - CONSUL_GRPC_TLS_VERIFY
+    - CONSUL_GRPC_CLIENT_CERT
+    - CONSUL_GRPC_CLIENT_KEY
+    - CONSUL_GRPC_TLS_SERVER_NAME
+    - CONSUL_NAMESPACE
+    - CONSUL_PARTITION
+    - CONSUL_INTRO_TOKEN
+    - CONSUL_TOKEN
+    - CONSUL_LOGOUT_OPEN_BROWSER
+
+limits:
+  # Not measured: no command has run through tg yet.
+  timeout_seconds: 30
+  max_output_bytes: 1000000
+  concurrency: 4
+
+grammars:
+  - file: grammar/2.x.yaml
+    versions: ">=2.0.0 <3.0.0"
+
+tests:
+  - tests/commands.yaml
+
+onboarding:
+  # An invented host of the kind the connection's host is: a Consul.
+  host_example: consul.example.test
+  credential_help:
+    local:
+      text: >-
+        Nothing to create: a Consul with anonymous read access answers these
+        reads without a token, so press Enter at the token question. Never give a token: the pack
+        speaks plain http, so the token
+        would cross the network in clear.
+    # Kept for when the image's lock file gets a consul entry: today
+    # docker/tools.lock.yaml has none, so a core in a container has no
+    # consul and its commands are refused (docs/guide.md, "Consul").
+    docker:
+      text: >-
+        A core in a container has no consul yet: docker/tools.lock.yaml has
+        no consul entry, so use a local core. Otherwise nothing to create: a
+        Consul with anonymous read access answers these reads without a token, so press Enter at
+        the token question. Never give a token: the pack speaks plain
+        http, so it would cross the network in clear.
+  variables:
+    - name: CONSUL_HTTP_TOKEN
+      prompt: A Consul ACL token with read access, only for a Consul that asks for one (never over http)
+  # The cheapest read: names no datacenter, and runs on the connection's
+  # host. Datacenters are typed at the whitelist step (no read lists them as
+  # JSON).
+  verify:
+    command: catalog datacenters
+  default_reads: [catalog datacenters, catalog nodes, catalog services, members]

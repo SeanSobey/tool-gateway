@@ -1,0 +1,57 @@
+# tg-hosts.yaml: the hosts of a team's systems, kept in the team's repository beside
+# tg-policy.yaml (the tg folder). `tg connect --all --hosts tg-hosts.yaml` connects every entry
+# below, in this order, in one terminal window. The hosts here are invented: the real file lives
+# in the team repo, never in this repository.
+#
+# tg loads `schema` and `connections` strictly: an entry has exactly pack, host and optionally
+# env (an environment label) and name (the connection name; the default is what tg connect
+# chooses). A pack and environment pair may appear once, except for a pack whose connection host
+# is a target (consul: one connection per Consul, D133), which may appear again on another
+# host, each entry with a name of its own. `setup` is for a set-up script and
+# its runbook; tg ignores it (here, the npm registry the set-up uses).
+schema: tg-hosts/v0
+connections:
+  - pack: glab              # a pack without environments has no env
+    host: gitlab.example.test
+  - pack: sf
+    env: dev
+    host: login-dev.example.test
+  - pack: sf
+    env: staging
+    host: login-staging.example.test
+  - pack: twg               # no environments either: one Atlassian site
+    host: atlassian.example.test
+  - pack: gcx
+    env: dev
+    host: grafana-dev.example.test
+  - pack: gcx
+    env: test
+    host: grafana-test.example.test
+  - pack: gcx
+    env: prod
+    host: grafana.example.test
+  # consul: one entry per Consul, grouped per environment (D133), so an environment can have
+  # several; a command picks one by its -http-addr. No token: press
+  # Enter when tg connect offers CONSUL_HTTP_TOKEN (never a token over http, D131).
+  - pack: consul
+    env: dev
+    host: consul.east.example.test
+    name: consul-east
+  - pack: consul
+    env: dev
+    host: consul.west.example.test
+    name: consul-west
+  - pack: consul
+    env: staging
+    host: app1.north.example.test
+    name: consul-north-app1
+  - pack: consul
+    env: staging
+    host: app2.north.example.test
+    name: consul-north-app2
+  - pack: consul
+    env: staging
+    host: db1.north.example.test
+    name: consul-north-db1
+setup:
+  npm_registry: https://npm.example.test

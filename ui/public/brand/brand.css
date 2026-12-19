@@ -1,0 +1,42 @@
+/* The default brand of the tg admin UI: a neutral blue. A company replaces this folder
+   (the core serves /brand/ from a configured folder); the variables are the brand
+   contract in ui/src/styles/brand-contract.css. Contrast, measured with WCAG's formula:
+   light  --brand on --surface 4.7:1, white on --brand-strong 6.6:1,
+          --brand-text on --surface 7.3:1, on --surface-2 6.7:1, on --accent-soft 6.2:1;
+   dark   --brand on --surface 6.1:1, white on --brand-strong 5.7:1,
+          --brand-text on --surface 8.8:1, on --surface-2 8.1:1, on --accent-soft 7.5:1. */
+
+:root {
+  --brand:#2f6fe0; --brand-ink:#2659c4; --on-brand:#ffffff;
+  --accent:#2f6fe0; --accent-soft:#e4ecfc;
+  --brand-strong:#1f55c7;
+  --brand-text:#1c4fb8;
+  --grad-brand:linear-gradient(135deg,#2f6fe0 0%,#5a8eee 100%);
+  --grad-brand-strong:linear-gradient(135deg,#1f55c7 0%,#2659c4 100%);
+  --grad-brand-soft:linear-gradient(135deg,rgba(47,111,224,.10) 0%,rgba(90,142,238,.03) 60%,transparent 100%);
+  --grad-page:radial-gradient(1200px 500px at 85% -120px,rgba(47,111,224,.07),transparent 70%);
+  --glow-brand:0 0 0 1px rgba(47,111,224,.28),0 6px 24px rgba(47,111,224,.22);
+  --glow-focus:0 0 0 3px rgba(47,111,224,.35);
+}
+
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --brand:#6b95f0; --brand-ink:#8eaef4; --on-brand:#ffffff;
+  --accent:#6b95f0; --accent-soft:#1c2540;
+  --brand-strong:#2f5fd0; --brand-text:#9ab6f5;
+  --grad-brand:linear-gradient(135deg,#6b95f0 0%,#8eaef4 100%);
+  --grad-brand-soft:linear-gradient(135deg,rgba(107,149,240,.16) 0%,rgba(142,174,244,.04) 60%,transparent 100%);
+  --grad-page:radial-gradient(1200px 500px at 85% -120px,rgba(107,149,240,.10),transparent 70%);
+  --glow-brand:0 0 0 1px rgba(107,149,240,.4),0 6px 28px rgba(107,149,240,.25);
+  --glow-focus:0 0 0 3px rgba(107,149,240,.45);
+}}
+
+:root[data-theme="dark"]{
+  --brand:#6b95f0; --brand-ink:#8eaef4; --on-brand:#ffffff;
+  --accent:#6b95f0; --accent-soft:#1c2540;
+  --brand-strong:#2f5fd0; --brand-text:#9ab6f5;
+  --grad-brand:linear-gradient(135deg,#6b95f0 0%,#8eaef4 100%);
+  --grad-brand-soft:linear-gradient(135deg,rgba(107,149,240,.16) 0%,rgba(142,174,244,.04) 60%,transparent 100%);
+  --grad-page:radial-gradient(1200px 500px at 85% -120px,rgba(107,149,240,.10),transparent 70%);
+  --glow-brand:0 0 0 1px rgba(107,149,240,.4),0 6px 28px rgba(107,149,240,.25);
+  --glow-focus:0 0 0 3px rgba(107,149,240,.45);
+}

@@ -1,0 +1,230 @@
+# Sample commands for the rd pack and what the gateway must do with each.
+# `args` is what the agent typed after `tg rd`. Projects and filters are
+# invented. Whether a project is on the whitelist is policy, not grammar:
+# the core's tests (TestRdPackOnTheFake) cover a project outside it.
+schema: tg-pack-tests/v0
+pack: rd
+grammar: grammar/2.x.yaml
+
+cases:
+  - name: jobs of a project with long flags
+    args: [jobs, list, --project, billing-uat, --group, nightly, --verbose]
+    expect: accept
+    command: jobs list
+    target: { kind: project, value: billing-uat }
+    backend_args: [jobs, list, --project, billing-uat, --verbose, --group, nightly]
+
+  - name: short flags are normalised to long ones
+    args: [executions, query, -p, billing-uat, -s, failed, -d, 3d, -m, "20"]
+    expect: accept
+    backend_args: [executions, query, --project, billing-uat, --recent, 3d, --status, failed, --max, "20"]
+
+  - name: flag=value form
+    args: [executions, list, --project=billing-uat, --max=5]
+    expect: accept
+    backend_args: [executions, list, --project, billing-uat, --max, "5"]
+
+  - name: repeatable job filters repeat in order
+    args: [executions, metrics, -p, billing-uat, -j, "nightly/load", -j, "nightly/clean"]
+    expect: accept
+    backend_args: [executions, metrics, --project, billing-uat, --jobs, "nightly/load", --jobs, "nightly/clean"]
+
+  - name: a node filter is one free-form value
+    args: [nodes, list, -p, billing-uat, --filter, "tags: web !name: web-3"]
+    expect: accept
+    command: nodes list
+    backend_args: [nodes, list, --project, billing-uat, --filter, "tags: web !name: web-3"]
+
+  - name: a filter that starts with a dash is passed as flag=value
+    args: [nodes, list, -p, billing-uat, -F, "-tags: db"]
+    expect: accept
+    backend_args: [nodes, list, --project, billing-uat, "--filter=-tags: db"]
+
+  - name: an output format string
+    args: [jobs, list, -p, billing-uat, --outformat, "%id %name"]
+    expect: accept
+    backend_args: [jobs, list, --project, billing-uat, --outformat, "%id %name"]
+
+  - name: the project list names no target
+    args: [projects, list]
+    expect: accept
+    command: projects list
+    backend_args: [projects, list]
+
+  - name: an ACL file by name
+    args: [projects, acls, get, -p, billing-uat, -n, readers.aclpolicy]
+    expect: accept
+    backend_args: [projects, acls, get, --project, billing-uat, --name, readers.aclpolicy]
+
+  - name: an ACL file needs its name
+    args: [projects, acls, get, -p, billing-uat]
+    expect: refuse
+    reason: missing_argument
+
+  # rd's parser reads @name as a file of arguments (at_files).
+  - name: a value that names an argument file is refused
+    args: [jobs, list, -p, billing-uat, --job, "@C:/secrets/args.txt"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a free-form filter that names an argument file is refused too
+    args: [nodes, list, -p, billing-uat, --filter, "@filter.txt"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a project that names an argument file is refused
+    args: [jobs, list, -p, "@project.txt"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a value that looks like a flag is read as one
+    args: [jobs, list, -p, billing-uat, --job, --file]
+    expect: accept
+    # A flag's value is always the next argument, even one starting with a dash.
+    backend_args: [jobs, list, --project, billing-uat, --job=--file]
+
+  - name: a trailing node filter is not in the grammar
+    args: [nodes, list, -p, billing-uat, "tags: web"]
+    expect: refuse
+    reason: unexpected_argument
+
+  - name: a double dash does not let a filter through as a word
+    args: [nodes, list, -p, billing-uat, --, "tags: web"]
+    expect: refuse
+    reason: unexpected_argument
+
+  # Targets.
+  - name: no project, so no default project
+    args: [jobs, list]
+    expect: refuse
+    reason: target_missing
+
+  - name: running executions need a project
+    args: [executions, list]
+    expect: refuse
+    reason: target_missing
+
+  - name: a project given as a URL
+    args: [jobs, list, -p, "https://rundeck.example.test/project/x"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a project with a slash
+    args: [jobs, list, -p, "billing/uat"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a project that starts with a dash
+    args: [jobs, list, "--project=-x"]
+    expect: refuse
+    reason: bad_format
+
+  - name: project given twice
+    args: [jobs, list, -p, billing-uat, --project, billing-prod]
+    expect: refuse
+    reason: repeated_flag
+
+  # Server switches and other forbidden flags. No flag selects the server;
+  # a redirect to another host would carry the token.
+  - name: cross-origin redirects are forbidden
+    args: [jobs, list, -p, billing-uat, --allow-cross-origin-redirect]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: writing job definitions to a file is forbidden
+    args: [jobs, list, -p, billing-uat, -f, jobs.yaml]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: the definition format is forbidden
+    args: [jobs, list, -p, billing-uat, --format, yaml]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: loading every page is forbidden
+    args: [executions, query, -p, billing-uat, --autopage]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: a url flag is not in the grammar
+    args: [jobs, list, -p, billing-uat, --url, "https://other.example.test"]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: max above the bound
+    args: [executions, query, -p, billing-uat, --max, "100000"]
+    expect: refuse
+    reason: out_of_range
+
+  - name: an unknown status
+    args: [executions, query, -p, billing-uat, --status, "running,failed"]
+    expect: refuse
+    reason: bad_format
+
+  # Commands left out of the grammar.
+  - name: running a job is not in the grammar
+    args: [run, -j, nightly/load, -p, billing-uat]
+    expect: refuse
+    reason: unknown_command
+
+  - name: an adhoc command is not in the grammar
+    args: [adhoc, -p, billing-uat, --, uptime]
+    expect: refuse
+    reason: unknown_command
+
+  - name: killing an execution is not in the grammar
+    args: [executions, kill, -e, "123"]
+    expect: refuse
+    reason: unknown_command
+
+  - name: an execution by id cannot name its project
+    args: [executions, info, -e, "123"]
+    expect: refuse
+    reason: unknown_command
+
+  - name: a job by id cannot name its project
+    args: [jobs, info, -i, "0b3f2c4e-1111-4222-8333-444455556666"]
+    expect: refuse
+    reason: unknown_command
+
+  - name: tokens are not in the grammar
+    args: [tokens, list]
+    expect: refuse
+    reason: unknown_command
+
+  - name: project configuration is not in the grammar
+    args: [projects, configure, get, -p, billing-uat]
+    expect: refuse
+    reason: unknown_command
+
+  - name: bundled short flags are refused
+    args: [executions, query, -AJ, -p, billing-uat]
+    expect: refuse
+    reason: unknown_flag
+
+  # D95: an invisible bidirectional formatting character is refused in any
+  # value, a free-form one included.
+  - name: a right-to-left override in a job group
+    args: [jobs, list, --project, billing-uat, --group, "night\u202Ely"]
+    expect: refuse
+    reason: bad_format
+  - name: a directional isolate in an output format
+    args: [projects, list, --outformat, "%name\u2066"]
+    expect: refuse
+    reason: bad_format
+
+  # D102: rd runs through java.exe, which reads an ANSI command line that
+  # Windows converts to the code page with best-fit mapping, so every value
+  # is ASCII only.
+  - name: a full-width quote in a free-form node filter
+    args: [nodes, list, -p, billing-uat, --filter, "tags: web\uff02 --url \uff02x"]
+    expect: refuse
+    reason: bad_format
+  - name: an accented letter in a job group
+    args: [jobs, list, -p, billing-uat, --group, "nuit-\u00eate"]
+    expect: refuse
+    reason: bad_format
+  - name: a full-width commercial at in a job name
+    args: [jobs, list, -p, billing-uat, --job, "\uff20args.txt"]
+    expect: refuse
+    reason: bad_format

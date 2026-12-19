@@ -1,0 +1,157 @@
+# Pack for Salesforce through the vendor's `sf` CLI.
+# Format: docs/pack-format.md (tg-pack/v0). This file is data only.
+schema: tg-pack/v0
+id: sf
+title: Salesforce (sf CLI)
+adapter: cli
+
+# The word an agent types after `tg`.
+command: sf
+
+executable:
+  # npm installs sf on Windows as sf.cmd, a batch file. It is never run (no
+  # shell, decision D55): it only says where sf is. The gateway starts
+  # node with sf's entry script as an argument list, as sf.cmd itself does:
+  #   "<folder>/node.exe" --no-deprecation "<folder>/node_modules/@salesforce/cli/bin/run.js" <args>
+  # (read from sf.cmd of the npm install), but without
+  # --no-deprecation: an interpreter takes no switches, and an
+  # occasional Node deprecation warning on stderr is accepted. Another installer's
+  # layout (the vendor's own installer) has no such script there and is refused.
+  windows: sf.cmd
+  # On Linux npm links sf to the same run.js, which starts through its #!
+  # line with the argument list intact; env finds node through PATH below.
+  linux: sf
+  script:
+    windows:
+      interpreter: node
+      path: node_modules/@salesforce/cli/bin/run.js
+  version:
+    args: ["--version"]
+    # sf 2.126.4 printed "@salesforce/cli/2.126.4 win32-x64 node-v24.14.0".
+    pattern: '@salesforce/cli/(\d+\.\d+\.\d+)'
+    # A cold sf (node loading the CLI's files from a cold disk, Defender
+    # scanning them) can take longer than the default 15 s.
+    # The probe runs in the background, so this never delays
+    # the core's start; the first sf command waits for it.
+    probe_seconds: 60
+
+# What a command can act on. Whitelists are written against these kinds.
+targets:
+  - kind: org
+    description: >-
+      A Salesforce org, named by the username of the login used on it
+      (dev.user@example.test). A value that is not shaped like a username is
+      refused; in local mode sf still looks the value up as an alias first
+      (architecture.md section 9).
+    has_environments: true
+
+# How a connection reaches the CLI. sf finds an org's address in its own
+# login, so no host variable is set.
+connection:
+  host: {}
+  credential:
+    # Local mode: set nothing, so the developer's own sf logins are used.
+    host: {}
+    # Docker mode (hosted modes later), one config folder per
+    # connection: the core makes it the home folder (USERPROFILE on Windows,
+    # where HOME alone does not move sf's logins; HOME on Linux, expected,
+    # untested). The developer's own org login reaches it as an SFDX auth
+    # URL (exported once on the host with sf org display --verbose; it holds
+    # a refresh token, so it is the secret). The core imports it with the
+    # arguments below before the connection's first run and again whenever
+    # the secret changes, writing the URL to sf's standard input only; later
+    # runs use the imported login, filed under the org's username, which every
+    # command names with --target-org. No alias is set. On Linux sf keeps its
+    # key in a file in that home with SF_USE_GENERIC_UNIX_KEYCHAIN (no
+    # libsecret); sf ignores the variable on Windows. "-" names standard
+    # input for --sfdx-url-stdin (oclif); to confirm at verification against a real instance.
+    isolated:
+      config_dir_env: HOME
+      set:
+        SF_USE_GENERIC_UNIX_KEYCHAIN: "true"
+      import:
+        secret: SFDX_AUTH_URL
+        args: [org, login, sfdx-url, --sfdx-url-stdin, "-"]
+        timeout_seconds: 120
+
+# Applied to every run, in every mode.
+environment:
+  set:
+    SF_DISABLE_TELEMETRY: "true"      # no usage reports to the vendor
+    SF_SKIP_NEW_VERSION_CHECK: "true" # sf 2.126.4 printed an update notice on every call
+    SF_USE_PROGRESS_BAR: "false"
+    NODE_USE_SYSTEM_CA: "1"           # Node trusts the Windows certificate store (some networks inspect TLS)
+    NO_COLOR: "1"
+  # PATH holds only the folder where node is found (sf's #! line on Linux,
+  # and anything node itself looks up).
+  path: [node]
+  # Never set or passed through: they choose the org or carry a credential.
+  never:
+    - SF_TARGET_ORG
+    - SF_TARGET_DEV_HUB
+    - SFDX_DEFAULTUSERNAME
+    - SFDX_DEFAULTDEVHUBUSERNAME
+    - SF_ACCESS_TOKEN
+    - SFDX_ACCESS_TOKEN
+    - SFDX_AUTH_URL
+    - SF_USE_GENERIC_UNIX_KEYCHAIN
+    - SF_ORG_INSTANCE_URL
+    - SFDX_INSTANCE_URL
+    - NODE_OPTIONS          # could load code into node
+
+limits:
+  # sf org list --json took 3.7 to 8.9 s in testing.
+  timeout_seconds: 120
+  max_output_bytes: 2000000
+  concurrency: 4
+
+grammars:
+  - file: grammar/2.x.yaml
+    versions: ">=2.126.4 <3.0.0"
+
+tests:
+  - tests/commands.yaml
+
+# Guided set-up of a connection (decision D71; docs/pack-format.md
+# section 12). Data only, read by the core's onboarding and its front ends.
+onboarding:
+  # An invented host of the kind the connection's host is, shown as the
+  # example where the person types it.
+  host_example: login.example.test
+  credential_help:
+    local:
+      text: >-
+        Nothing to create: sign in to the org once with sf org login web on
+        this machine. A local core runs sf with your own logins.
+    docker:
+      text: >-
+        Your org login as an SFDX auth URL (force://...; it holds a refresh
+        token, so treat it as a password). The client can read it from your
+        own sf login on this machine, with your confirmation, or run sf org
+        display --verbose with --target-org and your username and copy the
+        Sfdx Auth Url.
+  variables:
+    - name: SFDX_AUTH_URL
+      prompt: Your org's SFDX auth URL (force://...)
+  # Run by the client on the person's machine (never by the core, and never
+  # through the gateway: org display prints credentials, threat B5), with
+  # their confirmation. result.sfdxAuthUrl was used against a real instance;
+  # result.username is sf's documented field, not read against a real instance.
+  host_import:
+    variable: SFDX_AUTH_URL
+    args: [org, display, --verbose, --json, --target-org, "<org>"]
+    value: result.sfdxAuthUrl
+    answers:
+      org: result.username
+  # Its target is the org: the person's first whitelist pick (the host
+  # import's username, confirmed by the person); no read of the grammar
+  # lists orgs, so there is no targets_from.
+  verify:
+    command: sobject list
+    args: [--json]
+  default_reads:
+    - sobject describe
+    - sobject list
+    - data query
+    - apex get log
+    - apex list log

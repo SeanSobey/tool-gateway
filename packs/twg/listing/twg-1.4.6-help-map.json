@@ -1,0 +1,2174 @@
+{
+  "type": "command_map",
+  "ver": 1,
+  "legend": "plain = read, * = writes, ? = access unknown; (x) = alias",
+  "globals": "-s/--site <site>, -o/--output text|json|jsonl, --output-summary none|stats|auto|inline, --agent-fields <paths>|@compact|@evidence, --select <paths>, --output-file <path>",
+  "sections": [
+    {
+      "name": "TWG cross-product",
+      "entries": [
+        {
+          "path": "assets graph connections",
+          "access": "read",
+          "summary": "Schema-aware Assets relationship query"
+        },
+        {
+          "path": "collaborators",
+          "access": "read",
+          "summary": "ML-ranked"
+        },
+        {
+          "path": "commits",
+          "access": "read",
+          "summary": "Hydrate commit ARIs: hash, author, repo"
+        },
+        {
+          "path": "context confluence blogpost",
+          "access": "read",
+          "summary": "Graph relationships for a blog post"
+        },
+        {
+          "path": "context confluence page",
+          "access": "read",
+          "summary": "Graph relationships for a page"
+        },
+        {
+          "path": "context confluence space",
+          "access": "read",
+          "summary": "Graph relationships for a space"
+        },
+        {
+          "path": "context confluence whiteboard",
+          "access": "read",
+          "summary": "Graph relationships for a whiteboard"
+        },
+        {
+          "path": "context get",
+          "access": "read",
+          "summary": "Bounded direct context for any work artifact"
+        },
+        {
+          "path": "context jira workitem",
+          "access": "read",
+          "summary": "Linked PRs, commits, builds, docs for an issue"
+        },
+        {
+          "path": "context user",
+          "access": "read",
+          "summary": "Graph relationships for a person"
+        },
+        {
+          "path": "deployments",
+          "access": "read",
+          "summary": "Hydrate deployment ARIs: environment, state, pipeline"
+        },
+        {
+          "path": "docs get",
+          "access": "read"
+        },
+        {
+          "path": "docs query",
+          "access": "read",
+          "summary": "Docs a user touched, by activity"
+        },
+        {
+          "path": "docs search",
+          "access": "read",
+          "summary": "Fuzzy-search documents across providers"
+        },
+        {
+          "path": "focus-areas-tree",
+          "access": "read"
+        },
+        {
+          "path": "jira workitem similar",
+          "access": "read",
+          "summary": "Semantically similar Jira issues"
+        },
+        {
+          "path": "meetings get",
+          "access": "read",
+          "summary": "Meetings by ID or ARI"
+        },
+        {
+          "path": "meetings query",
+          "access": "read",
+          "summary": "Search federated meetings"
+        },
+        {
+          "path": "notifications",
+          "access": "read",
+          "summary": "Your mentions, assignments and watched updates"
+        },
+        {
+          "path": "org-tree",
+          "access": "read",
+          "summary": "Reporting tree: manager chain or reports"
+        },
+        {
+          "path": "people bulk-lookup",
+          "access": "read",
+          "summary": "By email or ID"
+        },
+        {
+          "path": "people describe",
+          "access": "read",
+          "summary": "People profiles with reporting relationships"
+        },
+        {
+          "path": "people search",
+          "access": "read",
+          "summary": "by name or email"
+        },
+        {
+          "path": "pr-tree",
+          "access": "read",
+          "summary": "Pull request activity across an org tree"
+        },
+        {
+          "path": "pull-requests get",
+          "access": "read",
+          "summary": "Pull requests by ARI or URL"
+        },
+        {
+          "path": "pull-requests query",
+          "access": "read",
+          "summary": "PRs by person, org, role, state, date"
+        },
+        {
+          "path": "pull-requests search",
+          "access": "read",
+          "summary": "Across repos"
+        },
+        {
+          "path": "recently-viewed",
+          "access": "read"
+        },
+        {
+          "path": "resolve",
+          "access": "read",
+          "summary": "Turn natural-language references into ARIs"
+        },
+        {
+          "path": "responsibility get",
+          "access": "read",
+          "summary": "Declared owners, assignees, teams, reviewers"
+        },
+        {
+          "path": "responsibility infer",
+          "access": "read",
+          "summary": "Likely owners, experts, reviewers, escalation contacts"
+        },
+        {
+          "path": "rovo search",
+          "access": "read",
+          "summary": "Search all connected apps via Rovo"
+        },
+        {
+          "path": "search-code search",
+          "access": "read",
+          "summary": "Semantic or lexical"
+        },
+        {
+          "path": "spaces get",
+          "access": "read",
+          "summary": "One Jira space (project) by key"
+        },
+        {
+          "path": "spaces query",
+          "access": "read",
+          "summary": "Find Jira spaces (projects)"
+        },
+        {
+          "path": "subgraph content-references",
+          "access": "read",
+          "summary": "Content an ARI or URL references"
+        },
+        {
+          "path": "subgraph get",
+          "access": "read",
+          "summary": "Bounded graph neighborhood around an ARI"
+        },
+        {
+          "path": "subgraph jira-links",
+          "access": "read",
+          "summary": "Jira issue links from an ARI or URL"
+        },
+        {
+          "path": "subgraph space-content",
+          "access": "read",
+          "summary": "Confluence space containment from an ARI"
+        },
+        {
+          "path": "trello search",
+          "access": "read"
+        },
+        {
+          "path": "user bulk-lookup",
+          "access": "read",
+          "summary": "By email or ID"
+        },
+        {
+          "path": "user direct-reports",
+          "access": "read"
+        },
+        {
+          "path": "user get",
+          "access": "read",
+          "summary": "One person by ID, URL, name, email"
+        },
+        {
+          "path": "user manager",
+          "access": "read"
+        },
+        {
+          "path": "user manager-chain",
+          "access": "read"
+        },
+        {
+          "path": "user peers",
+          "access": "read"
+        },
+        {
+          "path": "user search",
+          "access": "read",
+          "summary": "Find users by name or email"
+        },
+        {
+          "path": "user-search",
+          "access": "read"
+        },
+        {
+          "path": "videos get",
+          "access": "read",
+          "summary": "Videos by ID, URL or ARI"
+        },
+        {
+          "path": "videos query",
+          "access": "read",
+          "summary": "Search federated videos"
+        },
+        {
+          "path": "work query",
+          "access": "read",
+          "summary": "A person's recent work across products"
+        },
+        {
+          "path": "work search",
+          "access": "read"
+        },
+        {
+          "path": "work-tree",
+          "access": "read",
+          "summary": "Work rolled up across a manager's org"
+        },
+        {
+          "path": "workitem-tree",
+          "access": "read",
+          "summary": "Jira activity across an org tree"
+        }
+      ]
+    },
+    {
+      "name": "Products",
+      "entries": [
+        {
+          "path": "admin auth",
+          "commands": [
+            "login*",
+            "logout*",
+            "status",
+            "switch*"
+          ]
+        },
+        {
+          "path": "admin directory",
+          "commands": [
+            "list"
+          ]
+        },
+        {
+          "path": "admin group",
+          "summary": "Cloud Admin group inventory and role assignments",
+          "commands": [
+            "count",
+            "create*",
+            "get",
+            "list",
+            "role-assignments",
+            "stats"
+          ]
+        },
+        {
+          "path": "admin group access",
+          "commands": [
+            "grant*",
+            "revoke*"
+          ]
+        },
+        {
+          "path": "admin group member",
+          "commands": [
+            "add*",
+            "remove*"
+          ]
+        },
+        {
+          "path": "admin org",
+          "commands": [
+            "get",
+            "list"
+          ]
+        },
+        {
+          "path": "admin user",
+          "summary": "Cloud Admin user inventory, activity, lifecycle",
+          "commands": [
+            "cancel-delete*",
+            "capabilities",
+            "count",
+            "delete*",
+            "get",
+            "invite*",
+            "last-active",
+            "list",
+            "restore*",
+            "stats",
+            "suspend*"
+          ]
+        },
+        {
+          "path": "artifacts file",
+          "commands": [
+            "create*",
+            "delete*",
+            "get",
+            "list",
+            "share*",
+            "unshare*",
+            "update*"
+          ]
+        },
+        {
+          "path": "assets",
+          "commands": [
+            "query",
+            "search"
+          ]
+        },
+        {
+          "path": "assets graph",
+          "commands": [
+            "schema"
+          ]
+        },
+        {
+          "path": "assets object",
+          "commands": [
+            "create*",
+            "delete*",
+            "get",
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "assets object-attribute-value",
+          "commands": [
+            "update*"
+          ]
+        },
+        {
+          "path": "assets objects",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "assets objectschema",
+          "alias": [
+            "schema",
+            "schemas"
+          ],
+          "commands": [
+            "create*",
+            "delete*",
+            "get",
+            "list",
+            "update*"
+          ]
+        },
+        {
+          "path": "assets objectschema attributes",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "assets objectschema settings",
+          "commands": [
+            "update*"
+          ]
+        },
+        {
+          "path": "assets reference-type",
+          "alias": [
+            "referencetype"
+          ],
+          "commands": [
+            "create*",
+            "delete*",
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "assets service-object",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "assets type",
+          "commands": [
+            "create*",
+            "delete*",
+            "get",
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "assets type attribute",
+          "commands": [
+            "create*",
+            "delete*",
+            "update*"
+          ]
+        },
+        {
+          "path": "assets type list-attr",
+          "alias": [
+            "list-attributes"
+          ],
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "bitbucket",
+          "alias": [
+            "bb"
+          ],
+          "commands": [
+            "inbox"
+          ]
+        },
+        {
+          "path": "bitbucket branch",
+          "commands": [
+            "create*",
+            "delete*",
+            "query"
+          ]
+        },
+        {
+          "path": "bitbucket commit",
+          "commands": [
+            "create*",
+            "query"
+          ]
+        },
+        {
+          "path": "bitbucket commit report",
+          "commands": [
+            "create*",
+            "query"
+          ]
+        },
+        {
+          "path": "bitbucket deployment",
+          "commands": [
+            "get",
+            "query"
+          ]
+        },
+        {
+          "path": "bitbucket deployment commits",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "bitbucket deployment environment variable",
+          "commands": [
+            "create*",
+            "delete*",
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "bitbucket deployment environments",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "bitbucket deployment history",
+          "commands": [
+            "get",
+            "query"
+          ]
+        },
+        {
+          "path": "bitbucket pipeline",
+          "summary": "CI runs: logs, failures, reruns, triggers",
+          "commands": [
+            "get",
+            "grep",
+            "latest-failure",
+            "query",
+            "rerun-failed*",
+            "run*",
+            "tail",
+            "trigger*"
+          ]
+        },
+        {
+          "path": "bitbucket pipeline config",
+          "commands": [
+            "get",
+            "update*"
+          ]
+        },
+        {
+          "path": "bitbucket pull-requests",
+          "alias": [
+            "prs"
+          ],
+          "commands": [
+            "activity",
+            "approve*",
+            "commits",
+            "conflicts",
+            "create*",
+            "decline*",
+            "diff",
+            "diff-line",
+            "diffstat",
+            "for-commit",
+            "get",
+            "merge*",
+            "merge-status",
+            "mergeability",
+            "patch",
+            "query",
+            "remove-request-changes*",
+            "request-changes*",
+            "unapprove*",
+            "update*"
+          ]
+        },
+        {
+          "path": "bitbucket pull-requests comment",
+          "commands": [
+            "create*",
+            "delete*",
+            "get",
+            "query",
+            "reopen*",
+            "resolve*",
+            "update*"
+          ]
+        },
+        {
+          "path": "bitbucket pull-requests default-reviewer",
+          "commands": [
+            "add*",
+            "get",
+            "query",
+            "remove*"
+          ]
+        },
+        {
+          "path": "bitbucket pull-requests effective-default-reviewer",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "bitbucket pull-requests task",
+          "commands": [
+            "create*",
+            "delete*",
+            "get",
+            "query",
+            "reopen*",
+            "resolve*",
+            "update*"
+          ]
+        },
+        {
+          "path": "bitbucket repo",
+          "commands": [
+            "contributors",
+            "create*",
+            "file",
+            "get",
+            "list-files",
+            "query",
+            "url"
+          ]
+        },
+        {
+          "path": "bitbucket search",
+          "summary": "Search Bitbucket PRs",
+          "commands": [
+            "prs"
+          ]
+        },
+        {
+          "path": "bitbucket workspace",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "bitbucket workspace member",
+          "commands": [
+            "get",
+            "query"
+          ]
+        },
+        {
+          "path": "confluence",
+          "commands": [
+            "tree"
+          ]
+        },
+        {
+          "path": "confluence approvals settings site",
+          "commands": [
+            "get",
+            "set*"
+          ]
+        },
+        {
+          "path": "confluence approvals settings space",
+          "commands": [
+            "get",
+            "set*"
+          ]
+        },
+        {
+          "path": "confluence content",
+          "alias": [
+            "page"
+          ],
+          "commands": [
+            "analytics",
+            "archive*",
+            "body-formats",
+            "convert*",
+            "copy*",
+            "create*",
+            "delete-draft*",
+            "disable-public-link*",
+            "enable-public-link*",
+            "export",
+            "export-status",
+            "get",
+            "get-public-link",
+            "list",
+            "list-available-statuses",
+            "move*",
+            "publish*",
+            "purge*",
+            "resolve-access-link*",
+            "set-owner*",
+            "star*",
+            "trash*",
+            "unarchive*",
+            "unstar*",
+            "untrash*",
+            "unwatch*",
+            "update*",
+            "watch*"
+          ]
+        },
+        {
+          "path": "confluence content approvals",
+          "commands": [
+            "approve*",
+            "cancel*",
+            "clear*",
+            "enabled",
+            "get",
+            "history",
+            "pending",
+            "request*",
+            "request-changes*"
+          ]
+        },
+        {
+          "path": "confluence content approvals due-date",
+          "commands": [
+            "clear*",
+            "set*"
+          ]
+        },
+        {
+          "path": "confluence content approvals message",
+          "commands": [
+            "set*"
+          ]
+        },
+        {
+          "path": "confluence content approvals reviewers",
+          "commands": [
+            "update*"
+          ]
+        },
+        {
+          "path": "confluence content attachments",
+          "commands": [
+            "delete*",
+            "download",
+            "get",
+            "list",
+            "upload*"
+          ]
+        },
+        {
+          "path": "confluence content comments",
+          "alias": [
+            "comment"
+          ],
+          "commands": [
+            "create*",
+            "delete*",
+            "get",
+            "list",
+            "reopen*",
+            "reply*",
+            "resolve*",
+            "update*"
+          ]
+        },
+        {
+          "path": "confluence content history",
+          "commands": [
+            "diff",
+            "get",
+            "list"
+          ]
+        },
+        {
+          "path": "confluence content labels",
+          "alias": [
+            "label"
+          ],
+          "commands": [
+            "add*",
+            "list",
+            "remove*",
+            "unwatch*",
+            "watch*"
+          ]
+        },
+        {
+          "path": "confluence content macros",
+          "commands": [
+            "resolve",
+            "resolve-status"
+          ]
+        },
+        {
+          "path": "confluence content permissions",
+          "commands": [
+            "add*",
+            "check",
+            "clear*",
+            "list",
+            "remove*",
+            "replace*"
+          ]
+        },
+        {
+          "path": "confluence content reactions",
+          "commands": [
+            "add*",
+            "list",
+            "remove*"
+          ]
+        },
+        {
+          "path": "confluence content restriction-state",
+          "commands": [
+            "get",
+            "set*"
+          ]
+        },
+        {
+          "path": "confluence content status",
+          "commands": [
+            "get",
+            "set*"
+          ]
+        },
+        {
+          "path": "confluence content tasks",
+          "commands": [
+            "complete*",
+            "get",
+            "list",
+            "reopen*"
+          ]
+        },
+        {
+          "path": "confluence content versions",
+          "commands": [
+            "diff",
+            "get",
+            "list",
+            "restore*"
+          ]
+        },
+        {
+          "path": "confluence group",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "confluence remix infographic",
+          "commands": [
+            "create*",
+            "edit*"
+          ]
+        },
+        {
+          "path": "confluence remix maui",
+          "commands": [
+            "create*",
+            "edit*",
+            "get"
+          ]
+        },
+        {
+          "path": "confluence search",
+          "commands": [
+            "query",
+            "text"
+          ]
+        },
+        {
+          "path": "confluence space",
+          "commands": [
+            "archive*",
+            "create*",
+            "delete*",
+            "get",
+            "list",
+            "me",
+            "star*",
+            "unarchive*",
+            "unstar*",
+            "unwatch*",
+            "update*",
+            "watch*"
+          ]
+        },
+        {
+          "path": "confluence space instructions",
+          "commands": [
+            "get",
+            "set*"
+          ]
+        },
+        {
+          "path": "confluence space permission",
+          "commands": [
+            "available",
+            "list"
+          ]
+        },
+        {
+          "path": "confluence space role",
+          "commands": [
+            "create*",
+            "get",
+            "list",
+            "mode",
+            "update*"
+          ]
+        },
+        {
+          "path": "confluence space role assignment",
+          "commands": [
+            "list"
+          ]
+        },
+        {
+          "path": "confluence templates",
+          "commands": [
+            "get",
+            "list"
+          ]
+        },
+        {
+          "path": "csm channel",
+          "commands": [
+            "query",
+            "query-by-client-name"
+          ]
+        },
+        {
+          "path": "csm context",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "csm organization",
+          "alias": [
+            "organisation"
+          ],
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "focus-areas",
+          "commands": [
+            "get",
+            "query",
+            "search"
+          ]
+        },
+        {
+          "path": "goals",
+          "commands": [
+            "archive*",
+            "create*",
+            "get",
+            "history",
+            "query",
+            "types",
+            "update*"
+          ]
+        },
+        {
+          "path": "goals status-update",
+          "commands": [
+            "create*",
+            "update*"
+          ]
+        },
+        {
+          "path": "insights query",
+          "commands": [
+            "ai?",
+            "sql?"
+          ]
+        },
+        {
+          "path": "insights resources",
+          "commands": [
+            "create*",
+            "get",
+            "lineage?",
+            "search",
+            "update*"
+          ]
+        },
+        {
+          "path": "jira board",
+          "commands": [
+            "create*",
+            "delete*",
+            "get",
+            "query"
+          ]
+        },
+        {
+          "path": "jira board backlog",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira board backlog-view",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira board cells",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira board projects",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira board quick-filter",
+          "commands": [
+            "get",
+            "query"
+          ]
+        },
+        {
+          "path": "jira board scope",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira board sprints",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira board view-settings",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira dashboard",
+          "commands": [
+            "bulk-edit*",
+            "copy*",
+            "create*",
+            "delete*",
+            "get",
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "jira dashboard gadget",
+          "commands": [
+            "add*",
+            "delete*",
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "jira dashboard gadget catalog",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira dashboard item-property",
+          "commands": [
+            "delete*",
+            "get",
+            "query",
+            "set*"
+          ]
+        },
+        {
+          "path": "jira field",
+          "commands": [
+            "cancel-delete*",
+            "create*",
+            "delete*",
+            "update*"
+          ]
+        },
+        {
+          "path": "jira filter",
+          "commands": [
+            "add-favourite*",
+            "change-owner*",
+            "create*",
+            "delete*",
+            "get",
+            "query",
+            "remove-favourite*",
+            "reset-columns*",
+            "update*"
+          ]
+        },
+        {
+          "path": "jira filter columns",
+          "commands": [
+            "get",
+            "set*"
+          ]
+        },
+        {
+          "path": "jira filter share",
+          "commands": [
+            "add*",
+            "query",
+            "remove*"
+          ]
+        },
+        {
+          "path": "jira filter subscription",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira space",
+          "summary": "Jira spaces (projects) and their issue types",
+          "commands": [
+            "archive*",
+            "create*",
+            "delete*",
+            "get",
+            "issue-types",
+            "query",
+            "restore*",
+            "update*"
+          ]
+        },
+        {
+          "path": "jira space component",
+          "commands": [
+            "counts",
+            "create*",
+            "delete*",
+            "get",
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "jira space notification-scheme",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jira space status",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira space types",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira space version",
+          "commands": [
+            "counts",
+            "create*",
+            "delete*",
+            "get",
+            "merge*",
+            "move*",
+            "update*"
+          ]
+        },
+        {
+          "path": "jira space versions",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira sprint",
+          "commands": [
+            "complete*",
+            "create*",
+            "delete*",
+            "get",
+            "snapshot",
+            "start*",
+            "update*"
+          ]
+        },
+        {
+          "path": "jira sprint workitems",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira workitem",
+          "commands": [
+            "archive*",
+            "bulk-get",
+            "bulk-transition*",
+            "clone*",
+            "create*",
+            "create-bulk*",
+            "delete*",
+            "get",
+            "query",
+            "search",
+            "transition*",
+            "unarchive*",
+            "update*"
+          ]
+        },
+        {
+          "path": "jira workitem attachment",
+          "commands": [
+            "delete*",
+            "download",
+            "get",
+            "query",
+            "thumbnail",
+            "upload*"
+          ]
+        },
+        {
+          "path": "jira workitem changelog",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira workitem comment",
+          "commands": [
+            "create*",
+            "delete*",
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "jira workitem field",
+          "alias": [
+            "custom-fields"
+          ],
+          "commands": [
+            "create-metadata",
+            "update-metadata"
+          ]
+        },
+        {
+          "path": "jira workitem link",
+          "summary": "Link issues to PRs, docs, goals and more",
+          "commands": [
+            "artifact*",
+            "branch*",
+            "build*",
+            "commit*",
+            "deployment*",
+            "goal*",
+            "loom*",
+            "meeting*",
+            "page*",
+            "pr*",
+            "project*",
+            "query",
+            "repo*",
+            "weblink*",
+            "workitem*"
+          ]
+        },
+        {
+          "path": "jira workitem link-types",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira workitem priorities",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira workitem project-link-candidates",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira workitem property",
+          "commands": [
+            "delete*",
+            "get",
+            "query",
+            "set*"
+          ]
+        },
+        {
+          "path": "jira workitem statuses",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira workitem transitions",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jira workitem types",
+          "commands": [
+            "get",
+            "query"
+          ]
+        },
+        {
+          "path": "jira workitem unlink",
+          "commands": [
+            "artifact*",
+            "branch*",
+            "build*",
+            "commit*",
+            "deployment*",
+            "goal*",
+            "loom*",
+            "meeting*",
+            "page*",
+            "pr*",
+            "project*",
+            "repo*",
+            "weblink*",
+            "workitem*"
+          ]
+        },
+        {
+          "path": "jira workitem vote",
+          "commands": [
+            "add*",
+            "query",
+            "remove*"
+          ]
+        },
+        {
+          "path": "jira workitem watcher",
+          "commands": [
+            "add*",
+            "query",
+            "remove*"
+          ]
+        },
+        {
+          "path": "jira workitem worklog",
+          "commands": [
+            "add*",
+            "changed",
+            "delete*",
+            "deleted",
+            "get",
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "jsm agents",
+          "commands": [
+            "list"
+          ]
+        },
+        {
+          "path": "jsm agents availability",
+          "commands": [
+            "get",
+            "list",
+            "set*"
+          ]
+        },
+        {
+          "path": "jsm alert",
+          "summary": "Manage alerts, triage actions, and notes",
+          "commands": [
+            "acknowledge*",
+            "assign*",
+            "close*",
+            "create*",
+            "delete*",
+            "escalate*",
+            "get",
+            "query",
+            "snooze*",
+            "unacknowledge*",
+            "update*"
+          ]
+        },
+        {
+          "path": "jsm alert note",
+          "commands": [
+            "create*",
+            "query"
+          ]
+        },
+        {
+          "path": "jsm alert request",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm approval",
+          "commands": [
+            "approve*",
+            "get",
+            "list",
+            "reject*"
+          ]
+        },
+        {
+          "path": "jsm conversation",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm conversation claim",
+          "commands": [
+            "create*"
+          ]
+        },
+        {
+          "path": "jsm conversation close",
+          "commands": [
+            "create*"
+          ]
+        },
+        {
+          "path": "jsm conversation message",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm conversation settings",
+          "commands": [
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "jsm conversation workspace",
+          "commands": [
+            "create*",
+            "query"
+          ]
+        },
+        {
+          "path": "jsm form",
+          "summary": "Describe, attach, fill, submit, and reopen forms",
+          "commands": [
+            "attach*",
+            "describe",
+            "fill*",
+            "get",
+            "list",
+            "reopen*",
+            "submit*"
+          ]
+        },
+        {
+          "path": "jsm form answers",
+          "commands": [
+            "list"
+          ]
+        },
+        {
+          "path": "jsm form fields",
+          "commands": [
+            "list"
+          ]
+        },
+        {
+          "path": "jsm help-article",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm help-center",
+          "alias": [
+            "help-centre"
+          ],
+          "commands": [
+            "create*",
+            "get",
+            "get-by-project",
+            "list",
+            "list-basic",
+            "list-by-project"
+          ]
+        },
+        {
+          "path": "jsm help-center config",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm help-center customer-experience",
+          "commands": [
+            "list"
+          ]
+        },
+        {
+          "path": "jsm help-center hub-media-config",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm help-center layout-translations",
+          "commands": [
+            "list"
+          ]
+        },
+        {
+          "path": "jsm help-center media-config",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm help-center page",
+          "commands": [
+            "get",
+            "list"
+          ]
+        },
+        {
+          "path": "jsm help-center permission-settings",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm help-center permissions",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm help-center product-entities",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm help-center reporting",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm help-center topic",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm help-object-store",
+          "commands": [
+            "create*",
+            "query"
+          ]
+        },
+        {
+          "path": "jsm incident",
+          "commands": [
+            "create*",
+            "delete*",
+            "get",
+            "query",
+            "transition*",
+            "update*"
+          ]
+        },
+        {
+          "path": "jsm incident affected-service",
+          "alias": [
+            "affected-services"
+          ],
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm incident alert",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm incident link",
+          "commands": [
+            "affected-service*",
+            "alert*"
+          ]
+        },
+        {
+          "path": "jsm incident responder",
+          "commands": [
+            "add*",
+            "query",
+            "remove*"
+          ]
+        },
+        {
+          "path": "jsm incident unlink",
+          "commands": [
+            "affected-service*",
+            "alert*"
+          ]
+        },
+        {
+          "path": "jsm knowledge-app-link",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm knowledge-article",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm knowledge-base",
+          "commands": [
+            "create*",
+            "query"
+          ]
+        },
+        {
+          "path": "jsm knowledge-base search",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm knowledge-capability",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm knowledge-discovery",
+          "commands": [
+            "create*",
+            "query"
+          ]
+        },
+        {
+          "path": "jsm knowledge-permission bulk",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm knowledge-source-type",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm linked-source",
+          "commands": [
+            "link*",
+            "query",
+            "unlink*"
+          ]
+        },
+        {
+          "path": "jsm linked-source permission",
+          "commands": [
+            "update*"
+          ]
+        },
+        {
+          "path": "jsm linked-source suggestion",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm linked-source view",
+          "commands": [
+            "update*"
+          ]
+        },
+        {
+          "path": "jsm portal",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm post-incident-review",
+          "commands": [
+            "create*",
+            "delete*",
+            "get",
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "jsm post-incident-review incident",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm post-incident-review link",
+          "commands": [
+            "incident*"
+          ]
+        },
+        {
+          "path": "jsm post-incident-review unlink",
+          "commands": [
+            "incident*"
+          ]
+        },
+        {
+          "path": "jsm request",
+          "commands": [
+            "create*",
+            "validate"
+          ]
+        },
+        {
+          "path": "jsm request comment",
+          "commands": [
+            "create*",
+            "list"
+          ]
+        },
+        {
+          "path": "jsm request participant",
+          "alias": [
+            "participants"
+          ],
+          "commands": [
+            "add*",
+            "list",
+            "remove*"
+          ]
+        },
+        {
+          "path": "jsm request-type",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm request-type field",
+          "alias": [
+            "fields"
+          ],
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm request-type form",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm resolution-state",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "jsm service",
+          "commands": [
+            "get",
+            "query",
+            "search"
+          ]
+        },
+        {
+          "path": "jsm service-tier",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "jsm sla",
+          "commands": [
+            "get",
+            "metrics",
+            "workitems"
+          ]
+        },
+        {
+          "path": "jsm support-site-article",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "loom",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "loom folder",
+          "commands": [
+            "create*"
+          ]
+        },
+        {
+          "path": "loom invite",
+          "commands": [
+            "accept*"
+          ]
+        },
+        {
+          "path": "loom space",
+          "commands": [
+            "create*",
+            "query"
+          ]
+        },
+        {
+          "path": "loom video",
+          "alias": [
+            "videos"
+          ],
+          "commands": [
+            "comments",
+            "delete*",
+            "get",
+            "move*",
+            "recover*",
+            "rename*",
+            "share*",
+            "transcript",
+            "upload*"
+          ]
+        },
+        {
+          "path": "loom video action-item",
+          "commands": [
+            "list"
+          ]
+        },
+        {
+          "path": "loom video agent-brief",
+          "commands": [
+            "list"
+          ]
+        },
+        {
+          "path": "loom video comment",
+          "commands": [
+            "create*"
+          ]
+        },
+        {
+          "path": "loom video reaction",
+          "commands": [
+            "add*"
+          ]
+        },
+        {
+          "path": "loom video visibility",
+          "commands": [
+            "set*"
+          ]
+        },
+        {
+          "path": "loom workspace",
+          "commands": [
+            "join*"
+          ]
+        },
+        {
+          "path": "projects",
+          "commands": [
+            "archive*",
+            "create*",
+            "get",
+            "history",
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "projects comments",
+          "commands": [
+            "create*",
+            "query"
+          ]
+        },
+        {
+          "path": "projects highlights",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "projects status-update",
+          "commands": [
+            "create*",
+            "update*"
+          ]
+        },
+        {
+          "path": "rovo",
+          "summary": "Rovo sign-in and connected apps",
+          "commands": [
+            "auth*",
+            "list-apps"
+          ]
+        },
+        {
+          "path": "search-code",
+          "summary": "Search repository code",
+          "commands": [
+            "dir",
+            "file",
+            "overview",
+            "scan"
+          ]
+        },
+        {
+          "path": "talent position",
+          "commands": [
+            "get",
+            "me",
+            "query"
+          ]
+        },
+        {
+          "path": "talent skill-taxonomy",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "teams",
+          "commands": [
+            "archive*",
+            "create*",
+            "get",
+            "query",
+            "update*"
+          ]
+        },
+        {
+          "path": "teams members",
+          "commands": [
+            "add*",
+            "list",
+            "remove*"
+          ]
+        },
+        {
+          "path": "trello board",
+          "commands": [
+            "close*",
+            "get",
+            "reopen*",
+            "update*"
+          ]
+        },
+        {
+          "path": "trello board list",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "trello board member",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "trello card",
+          "commands": [
+            "add-label*",
+            "add-member*",
+            "archive*",
+            "create*",
+            "get",
+            "mark-complete*",
+            "remove-label*",
+            "remove-member*",
+            "unarchive*",
+            "update*"
+          ]
+        },
+        {
+          "path": "trello card comment",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "trello card label",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "trello card member",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "trello list",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "trello list card",
+          "commands": [
+            "query",
+            "sort*"
+          ]
+        },
+        {
+          "path": "trello member",
+          "commands": [
+            "get",
+            "me"
+          ]
+        },
+        {
+          "path": "trello member workspace",
+          "commands": [
+            "query"
+          ]
+        },
+        {
+          "path": "trello workspace",
+          "commands": [
+            "get"
+          ]
+        },
+        {
+          "path": "trello workspace member",
+          "commands": [
+            "query"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Setup and admin",
+      "entries": [
+        {
+          "path": "(top level)",
+          "commands": [
+            "access",
+            "capabilities",
+            "consent*",
+            "doctor",
+            "env*",
+            "feedback*",
+            "help",
+            "help-map",
+            "login*",
+            "logout*",
+            "setup*",
+            "uninstall*",
+            "upgrade*",
+            "whoami"
+          ]
+        },
+        {
+          "path": "auth",
+          "commands": [
+            "refresh*"
+          ]
+        },
+        {
+          "path": "auth profile",
+          "commands": [
+            "default*",
+            "list",
+            "migrate*",
+            "rename*"
+          ]
+        },
+        {
+          "path": "auth storage",
+          "commands": [
+            "migrate*",
+            "reset*",
+            "rotate-key*",
+            "status"
+          ]
+        },
+        {
+          "path": "cache",
+          "commands": [
+            "clear*"
+          ]
+        },
+        {
+          "path": "completion",
+          "commands": [
+            "script"
+          ]
+        },
+        {
+          "path": "help",
+          "commands": [
+            "describe",
+            "discover-skills"
+          ]
+        },
+        {
+          "path": "integrations",
+          "commands": [
+            "list"
+          ]
+        },
+        {
+          "path": "setup",
+          "commands": [
+            "bitbucket*",
+            "default-site*"
+          ]
+        },
+        {
+          "path": "skills",
+          "commands": [
+            "install*",
+            "list",
+            "quarantine*",
+            "refresh*",
+            "restore*",
+            "uninstall*"
+          ]
+        },
+        {
+          "path": "upkeep",
+          "commands": [
+            "disable*",
+            "enable*",
+            "run*",
+            "status"
+          ]
+        }
+      ]
+    }
+  ],
+  "next": "twg help describe \"<command>\" [\"<command>\" ...]  # flags, inputs and output fields for up to 10 commands"
+}

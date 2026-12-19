@@ -1,0 +1,11 @@
+.settings-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px}
+@media (max-width:860px){.settings-grid{grid-template-columns:minmax(0,1fr)}}
+.who-card{display:flex;gap:16px;align-items:center;padding:18px;background:var(--grad-brand-soft);position:relative;overflow:hidden}
+.who-avatar{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:20px;color:var(--on-brand);background:var(--grad-brand);box-shadow:var(--glow-brand);flex:0 0 auto}
+.who-text{display:grid;gap:4px;min-width:0}
+.who-text h2{font-size:18px}
+.detail-badges{display:flex;gap:6px;flex-wrap:wrap}
+.session-panel{display:grid;gap:10px;height:100%}
+.profile-panel{display:grid;gap:10px}
+.profile-panel-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.profile-current code{font-size:14px;font-weight:600}

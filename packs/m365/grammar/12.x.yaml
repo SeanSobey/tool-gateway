@@ -1,0 +1,291 @@
+# Grammar for m365 (CLI for Microsoft 365) 12.x, teams group only. Format:
+# docs/pack-format.md (tg-grammar/v0).
+# Drafted with `tg packs generate --from m365` from listing/m365-12.0.0-help.json
+# (m365's group and command --help, parsed into JSON; captured
+# from m365 12.0.0), then curated. The help has no read or write marker and
+# no option types: each command here was stated a read from its help text,
+# and every type below is inferred from the help's wording (the capture's
+# notes; docs/pack-format.md section 9).
+# Only what is listed here is accepted. Everything else is refused.
+#
+# Left out on purpose:
+#   - every other group (spo, entra, outlook, planner, onedrive, ...) and the
+#     top-level request (any web request, any verb), search, login, logout,
+#     setup, connection and cli config: free-form, sign-in or configuration.
+#   - writes: app install|publish|remove|uninstall|update, channel add|remove|
+#     set, channel member add|remove|set, chat member add|remove, chat message
+#     send, *settings set, meeting add, message send|remove|restore, tab add|
+#     remove, team add|archive|clone|remove|set|unarchive, user app add|
+#     remove|upgrade, cache remove.
+#   - chats (chat get|list, chat member list, chat message list): a chat is
+#     the user's own and belongs to no team, so no whitelist could check it;
+#     chat list has no bound (1,194 chats, 87 s in testing) and chat message
+#     list pulls the whole history without a date.
+#   - tenant-wide or user reads with no team: app list (the tenant's app
+#     catalog), callrecord get|list, report * (tenant usage reports),
+#     meeting get|list and its attendance reports and transcripts (the
+#     user's own meetings; transcript get also writes a file), user app list.
+#
+# Forced limits: teams team list only with --joined (without
+# it m365 lists every team in the tenant), and teams message list only with
+# --since. m365 12 has no row-limit option on any teams list command, so the
+# other lists are bounded by their team or channel, a whitelisted target,
+# and every run by the pack's time and output limits.
+#
+# Names are refused where m365 takes an id or a name (--teamName,
+# --channelName, --name): names are not unique, so a whitelist entry could
+# never be sure what a name reaches. m365 reads an option value that starts
+# with "@" from a local file, so such values are refused (at_files).
+schema: tg-grammar/v0
+pack: m365
+versions: ">=12.0.0 <13.0.0"
+at_files: true
+
+shared_flags:
+  output:
+    long: --output
+    short: -o
+    type: enum
+    values: [json, text, csv, md]
+  query:
+    # A JMESPath expression m365 applies to the result after fetching it.
+    long: --query
+    type: string
+    max_length: 500
+  verbose:
+    long: --verbose
+    type: bool
+    forbidden: Verbose logging can carry request details.
+  debug:
+    long: --debug
+    type: bool
+    forbidden: Debug logging can carry request headers and tokens.
+  team_name:
+    long: --teamName
+    type: string
+    forbidden: A team name is not unique; give --teamId.
+  channel_name:
+    long: --channelName
+    type: string
+    forbidden: A channel name is not unique; give --channelId.
+
+commands:
+  # No target: the user's own teams, so an agent can find the team ids it
+  # may use. --joined is required.
+  - path: teams team list
+    summary: List the teams the signed-in user is a direct member of (needs --joined).
+    operation: read
+    risk: low
+    target: {required: false, from: []}
+    use: [output, query, verbose, debug]
+    flags:
+      - { long: --joined, short: -j, type: bool, required: true }
+      - { long: --associated, short: -a, type: bool, forbidden: Includes teams reached only through shared channels; give --joined. }
+      - { long: --userId, type: string, forbidden: Another user's teams. }
+      - { long: --userName, type: string, forbidden: Another user's teams. }
+
+  - path: teams team get
+    summary: Show one team by id.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:id]
+      secondary: { kind: channel, from: [] }   # about the team, in no channel
+    use: [output, query, verbose, debug]
+    flags:
+      - { long: --id, short: -i, type: string, format: guid, target: team }
+      - { long: --name, short: -n, type: string, forbidden: A team name is not unique; give --id. }
+
+  - path: teams team app list
+    summary: List the apps installed in one team.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, from: [] }
+    use: [output, query, verbose, debug]
+    flags:
+      - { long: --teamId, short: -i, type: string, format: guid, target: team }
+      - { long: --teamName, short: -n, type: string, forbidden: A team name is not unique; give --teamId. }
+
+  - path: teams user list
+    summary: List the members of one team.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, from: [] }
+    use: [output, query, verbose, debug]
+    flags:
+      - { long: --teamId, short: -i, type: string, format: guid, target: team }
+      - { long: --role, short: -r, type: enum, values: [Owner, Member, Guest] }
+
+  - path: teams channel list
+    summary: List the channels of one team.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, from: [] }   # every channel of the team
+    use: [output, query, verbose, debug, team_name]
+    flags:
+      - { long: --teamId, short: -i, type: string, format: guid, target: team }
+      - { long: --type, type: enum, values: [standard, private, shared] }
+
+  - path: teams channel get
+    summary: Show one channel of one team by id.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, required: true, from: [flag:id] }
+    use: [output, query, verbose, debug, team_name]
+    flags:
+      - { long: --teamId, type: string, format: guid, target: team }
+      - { long: --id, short: -i, type: string, format: teams-channel-id, target: channel }
+      - { long: --name, type: string, forbidden: A channel name is not unique; give --id. }
+      - { long: --primary, type: bool, forbidden: Picks the General channel whatever --id says; give its --id. }
+
+  - path: teams channel member list
+    summary: List the members of one channel.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, required: true, from: [flag:channelId] }
+    use: [output, query, verbose, debug, team_name, channel_name]
+    flags:
+      - { long: --teamId, short: -i, type: string, format: guid, target: team }
+      - { long: --channelId, short: -c, type: string, format: teams-channel-id, target: channel }
+      - { long: --role, short: -r, type: enum, values: [owner, member, guest] }
+
+  # --since is required: without it m365 pulls the channel's whole
+  # history. m365 accepts a date within the last 8 months.
+  - path: teams message list
+    summary: List the messages of one channel since a date (needs --since).
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, required: true, from: [flag:channelId] }
+    use: [output, query, verbose, debug]
+    flags:
+      - { long: --teamId, short: -i, type: string, format: guid, target: team }
+      - { long: --channelId, short: -c, type: string, format: teams-channel-id, target: channel }
+      - { long: --since, short: -s, type: date, required: true }
+
+  - path: teams message get
+    summary: Show one message of one channel by id.
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, required: true, from: [flag:channelId] }
+    use: [output, query, verbose, debug]
+    flags:
+      - { long: --teamId, short: -t, type: string, format: guid, target: team }
+      - { long: --channelId, short: -c, type: string, format: teams-channel-id, target: channel }
+      # A channel message id is a number (milliseconds since 1970): a guess
+      # from Graph's ids, not from the help text.
+      - { long: --id, short: -i, type: int, min: 1 }
+
+  - path: teams message reply list
+    summary: List the replies to one message of one channel.
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, required: true, from: [flag:channelId] }
+    use: [output, query, verbose, debug]
+    flags:
+      - { long: --teamId, short: -i, type: string, format: guid, target: team }
+      - { long: --channelId, short: -c, type: string, format: teams-channel-id, target: channel }
+      - { long: --messageId, short: -m, type: int, min: 1 }
+
+  - path: teams tab list
+    summary: List the tabs of one channel.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, required: true, from: [flag:channelId] }
+    use: [output, query, verbose, debug]
+    flags:
+      - { long: --teamId, short: -i, type: string, format: guid, target: team }
+      - { long: --channelId, short: -c, type: string, format: teams-channel-id, target: channel }
+
+  - path: teams tab get
+    summary: Show one tab of one channel by id.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, required: true, from: [flag:channelId] }
+    use: [output, query, verbose, debug, team_name, channel_name]
+    flags:
+      - { long: --teamId, type: string, format: guid, target: team }
+      - { long: --channelId, type: string, format: teams-channel-id, target: channel }
+      - { long: --id, short: -i, type: string, format: guid }
+      - { long: --name, short: -n, type: string, forbidden: A tab name is not unique; give --id. }
+
+  # Team settings: one object each, though m365 calls them lists.
+  - path: teams funsettings list
+    summary: Show one team's fun settings.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, from: [] }
+    use: [output, query, verbose, debug]
+    flags:
+      - { long: --teamId, short: -i, type: string, format: guid, target: team }
+
+  - path: teams guestsettings list
+    summary: Show one team's guest settings.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, from: [] }
+    use: [output, query, verbose, debug]
+    flags:
+      # The capture shows "-i, --teamId" with no value (a parser wart of the
+      # capture): a team id, as on every other settings command.
+      - { long: --teamId, short: -i, type: string, format: guid, target: team }
+
+  - path: teams membersettings list
+    summary: Show one team's member settings.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, from: [] }
+    use: [output, query, verbose, debug]
+    flags:
+      - { long: --teamId, short: -i, type: string, format: guid, target: team }
+
+  - path: teams messagingsettings list
+    summary: Show one team's messaging settings.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:teamId]
+      secondary: { kind: channel, from: [] }
+    use: [output, query, verbose, debug]
+    flags:
+      - { long: --teamId, short: -i, type: string, format: guid, target: team }

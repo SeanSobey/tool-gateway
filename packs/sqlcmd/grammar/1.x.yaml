@@ -1,0 +1,180 @@
+# Grammar for go-sqlcmd 1.x (Microsoft's sqlcmd in Go). Format:
+# docs/pack-format.md (tg-grammar/v0). Written by hand from go-sqlcmd's
+# cmd/sqlcmd/sqlcmd.go and pkg/sqlcmd/commands.go (read, never run). Only
+# what is listed here is accepted. Everything else is refused.
+#
+# One command, `query`, typed with no command word (flags_only): sqlcmd reads
+# a first word such as query, create, config or install as a subcommand of
+# its modern CLI (sqlconfig, Docker), so the rebuilt list must start with a
+# flag. The gateway adds -x (no $(var) substitution) and -K ReadOnly (which
+# only routes inside an Always On group; it enforces nothing) to every run
+# (D101): the caller types the native sqlcmd -S <server> -d <db> -Q "...".
+#
+# The query is free-form (D49, D98): tg does not parse SQL, so the login
+# decides what a query can read or change (xp_cmdshell, BULK INSERT,
+# OPENROWSET and linked servers included, for a sysadmin login). What tg
+# does refuse is sqlcmd's own commands inside the query, which sqlcmd runs
+# itself and which never reach the server: a value starting (after spaces)
+# with : or ! (:!! runs a program, :r reads a file, :connect switches
+# server, :setvar, :out ...), or whose first word is ED, EXIT, QUIT, RESET or
+# ON (ON ERROR); a word ends at the first character that is not a letter,
+# digit or _, so EXIT(SELECT 1), which runs the query and exits, is refused.
+# sqlcmd only reads a command at the start of a line (pkg/sqlcmd/commands.go,
+# batch.go), and tg refuses every control character, so a value is one line.
+# GO (the batch terminator) is not refused: in -Q text it ends the one batch
+# and does nothing else.
+#
+# Every flag name, short and long, and every value type below was checked
+# against go-sqlcmd's flag definitions (cmd/sqlcmd/sqlcmd.go, setFlags, as
+# saved by the researcher; read, never built or run). The rebuilt list uses
+# long names only, and go-sqlcmd's argument rewriting (convertOsArgs) acts
+# only on short flags (-v, -i, -r, -k, -L, -X, -N, -h), which the rebuilt
+# list never holds.
+schema: tg-grammar/v0
+pack: sqlcmd
+versions: ">=1.11.0 <2.0.0"
+
+commands:
+  - path: query
+    summary: "Run one SQL query on a database of a server. Free-form: any query the login may run (D98)."
+    operation: read
+    risk: high
+    free_form: true
+    flags_only: true
+    target:
+      required: true
+      from: [flag:server]
+      secondary:
+        kind: database
+        required: true
+        from: [flag:database-name]
+    added_flags:
+      - { long: --disable-variable-substitution, short: -x }
+      - { long: --application-intent, short: -K, value: ReadOnly }
+      # D140: from the connection's encrypt setting (pack.yaml), added as
+      # --encrypt-connection=<value> (go-sqlcmd's own value: mandatory,
+      # strict, optional or disable) only when it is not default, the
+      # default. Joined to its value, as go-sqlcmd's -N takes an optional
+      # one. The caller can never give it, -N or the long name.
+      - { long: --encrypt-connection, short: -N, setting: encrypt }
+    flags:
+      - { long: --server, short: -S, type: string, format: hostname, target: server }
+      - { long: --database-name, short: -d, type: string, format: mssql-database, target: database }
+      # 4000 characters: below the parser's 4096-byte cap on any value, and
+      # with room for the rest of the command line within Windows' 32,767.
+      - long: --query
+        short: -Q
+        type: string
+        required: true
+        max_length: 4000
+        free_form: true
+        refused_start:
+          prefixes: [":", "!"]
+          words: [ED, EXIT, QUIT, RESET, "ON"]
+
+      # Output and time limits.
+      - { long: --trim-spaces, short: -W, type: bool }
+      - { long: --column-separator, short: -s, type: string, max_length: 1 }
+      - { long: --headers, short: -h, type: int, min: -1, max: 2147483647 }
+      - { long: --variable-type-width, short: -y, type: int, min: 0, max: 8000 }
+      - { long: --fixed-type-width, short: -Y, type: int, min: 0, max: 8000 }
+      - { long: --screen-width, short: -w, type: int, min: 9, max: 65535 }
+      - { long: --ascii, type: bool }
+      - { long: --vertical, type: bool }
+      - { long: --query-timeout, short: -t, type: int, min: 0, max: 65534 }
+      - { long: --login-timeOut, short: -l, type: int, min: 0, max: 65534 }
+      - { long: --exit-on-error, short: -b, type: bool }
+
+      # Local files.
+      - long: --input-file
+        short: -i
+        type: string
+        forbidden: Reads SQL and sqlcmd commands (such as :!!) from a local file the gateway does not see.
+      - long: --output-file
+        short: -o
+        type: string
+        forbidden: Writes a local file.
+      - long: --trace-file
+        type: string
+        forbidden: Writes a local file.
+      - long: --server-certificate
+        short: -J
+        type: string
+        forbidden: Reads a certificate from a local file.
+      # Variables and commands.
+      - long: --variables
+        short: -v
+        type: string
+        forbidden: Sets scripting variables, among them SQLCMDINI, a startup script; the gateway turns substitution off (-x).
+      - long: --batch-terminator
+        short: -c
+        type: string
+        forbidden: Changes the word sqlcmd reads as its own command (the batch terminator, GO).
+      - long: --initial-query
+        short: -q
+        type: string
+        forbidden: Runs the query and then waits for more input; use -Q.
+      # The login is the connection's (D99).
+      - long: --user-name
+        short: -U
+        type: string
+        forbidden: The login is the connection's credential (SQLCMDUSER).
+      - long: --password
+        short: -P
+        type: string
+        forbidden: Would put a password in the argument list; the password is the connection's credential (SQLCMDPASSWORD).
+      - long: --use-trusted-connection
+        short: -E
+        type: bool
+        forbidden: Windows authentication is not used (D99); the login is the connection's SQL login.
+      - long: --use-aad
+        short: -G
+        type: bool
+        forbidden: Microsoft Entra sign-in is not used; the login is the connection's SQL login.
+      - long: --authentication-method
+        type: string
+        forbidden: The login is the connection's SQL login (D99).
+      - long: --change-password
+        short: -z
+        type: string
+        forbidden: Changes the login's password.
+      - long: --change-password-exit
+        short: -Z
+        type: string
+        forbidden: Changes the login's password.
+      # Other servers, certificates and sessions.
+      - long: --server-name
+        type: string
+        forbidden: Sends another server name than -S names (for a proxy); the server is -S, checked against the connection.
+      - long: --host-name-in-certificate
+        short: -F
+        type: string
+        forbidden: Changes the host name the server's certificate is checked against.
+      - long: --list-servers
+        short: -L
+        type: string
+        forbidden: Lists the servers on the network, past the whitelist.
+      - long: --dedicated-admin-connection
+        short: -A
+        type: bool
+        forbidden: Opens the dedicated administrator connection, which is kept for emergencies.
+      - long: --workstation-name
+        short: -H
+        type: string
+        forbidden: Changes the workstation name the server records for the session.
+      # Flags with an optional argument: go-sqlcmd puts in a default value
+      # when the next argument is a flag (convertOsArgs). Never allowed.
+      - long: --disable-cmd-and-warn
+        short: -X
+        type: int
+        forbidden: Takes an optional argument, and turns off the environment variables the login comes from (SQLCMDUSER, SQLCMDPASSWORD).
+      - long: --errors-to-stderr
+        short: -r
+        type: int
+        forbidden: Takes an optional argument go-sqlcmd fills in itself.
+      - long: --remove-control-characters
+        short: -k
+        type: int
+        forbidden: Takes an optional argument go-sqlcmd fills in itself.
+      # --encrypt-connection (-N) is an added flag above, from the
+      # connection's encrypt setting (D140), so the caller is refused it.

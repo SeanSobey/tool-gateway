@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href="data:," />
+    <!-- The brand's colours, before first paint: the core serves ./brand/ from a configured
+         folder, or the default brand built into the UI (public/brand/). -->
+    <link rel="stylesheet" href="./brand/brand.css" />
+    <title>AI Tool Gateway</title>
+    <script>
+      // Apply a remembered theme before first paint so the page does not flash.
+      try {
+        var t = localStorage.getItem('tg.theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,355 @@
+# Sample commands for the psql pack and what the gateway must do with each.
+# `args` is what the agent typed after `tg psql`. Hosts and databases are
+# invented. Every accepted list starts with the flags the gateway adds
+# (D101), never with a word (psql would read it as a database name). Every
+# value is ASCII only (D102): write other characters in SQL, as CHR(234).
+schema: tg-pack-tests/v0
+pack: psql
+grammar: grammar/14-18.yaml
+
+cases:
+  # Accepted forms.
+  - name: short flags, as the native psql takes them
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1"]
+    expect: accept
+    command: query
+    target: { kind: server, value: pg1.example.test }
+    secondary_target: { kind: database, value: appdb }
+    backend_args: [--no-psqlrc, --no-password, --host, pg1.example.test, --dbname, appdb, --command, "SELECT 1"]
+
+  - name: long flags in another order, with output flags
+    args: [--command, "SELECT relname FROM pg_class LIMIT 5", --csv, --dbname, lab_2, --host, pg1.example.test, -t]
+    expect: accept
+    target: { kind: server, value: pg1.example.test }
+    secondary_target: { kind: database, value: lab_2 }
+    backend_args: [--no-psqlrc, --no-password, --host, pg1.example.test, --dbname, lab_2, --command, "SELECT relname FROM pg_class LIMIT 5", --tuples-only, --csv]
+
+  - name: flag=value form
+    args: [--host=pg1.example.test, --dbname=appdb, "--command=SELECT 1", "--field-separator=;", -A, -x, -q]
+    expect: accept
+    backend_args: [--no-psqlrc, --no-password, --host, pg1.example.test, --dbname, appdb, --command, "SELECT 1", --no-align, --expanded, --field-separator, ";", --quiet]
+
+  - name: a query that starts with a SQL comment is joined to its flag
+    args: [-h, pg1.example.test, -d, appdb, -c, "-- note; SELECT 1"]
+    expect: accept
+    backend_args: [--no-psqlrc, --no-password, --host, pg1.example.test, --dbname, appdb, "--command=-- note; SELECT 1"]
+
+  - name: a query that looks like a flag stays a value
+    args: [-h, pg1.example.test, -d, appdb, -c, "--file=x.sql"]
+    expect: accept
+    backend_args: [--no-psqlrc, --no-password, --host, pg1.example.test, --dbname, appdb, --command=--file=x.sql]
+
+  - name: a backslash later in the query is SQL
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT E'a\\\\b', '\\! not run'"]
+    expect: accept
+    backend_args: [--no-psqlrc, --no-password, --host, pg1.example.test, --dbname, appdb, --command, "SELECT E'a\\\\b', '\\! not run'"]
+
+  # D102: psql.exe reads an ANSI command line, which Windows converts to the
+  # code page with best-fit mapping, so every value is ASCII only.
+  - name: right-to-left letters in a query are refused (ASCII only)
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT '\u05E9\u05DC\u05D5\u05DD'"]
+    expect: refuse
+    reason: bad_format
+  - name: a full-width backslash would reach psql as a meta-command
+    args: [-h, pg1.example.test, -d, appdb, -c, "\uFF3C! calc"]
+    expect: refuse
+    reason: bad_format
+  - name: a full-width quote would split the argument and inject a second -c
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1\uFF02 -c \uFF02\uFF3C! calc"]
+    expect: refuse
+    reason: bad_format
+  - name: a full-width quote in the field separator
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -F, "\uFF02"]
+    expect: refuse
+    reason: bad_format
+  - name: a full-width quote in --flag=value form
+    args: [-h, pg1.example.test, -d, appdb, "--command=SELECT 1\uFF02 -o \uFF02out.txt"]
+    expect: refuse
+    reason: bad_format
+  - name: an accented Latin letter in a query
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 'cr\u00EApe'"]
+    expect: refuse
+    reason: bad_format
+  - name: an accented letter in the database
+    args: [-h, pg1.example.test, -d, "lab\u00EA", -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a non-breaking space in a query
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT\u00A01"]
+    expect: refuse
+    reason: bad_format
+
+  # psql meta-commands (refused_start): a -c value starting with \ runs one.
+  - name: "\\! runs a program"
+    args: [-h, pg1.example.test, -d, appdb, -c, "\\! calc"]
+    expect: refuse
+    reason: bad_format
+  - name: "\\! after leading spaces"
+    args: [-h, pg1.example.test, -d, appdb, -c, "   \\! calc"]
+    expect: refuse
+    reason: bad_format
+  - name: "\\copy to a program"
+    args: [-h, pg1.example.test, -d, appdb, -c, "\\copy t TO PROGRAM 'calc'"]
+    expect: refuse
+    reason: bad_format
+  - name: "\\g to a pipe"
+    args: [-h, pg1.example.test, -d, appdb, -c, "\\g |calc"]
+    expect: refuse
+    reason: bad_format
+  - name: "\\o writes a local file"
+    args: [-h, pg1.example.test, -d, appdb, -c, "\\o out.txt"]
+    expect: refuse
+    reason: bad_format
+  - name: "\\i reads a local file"
+    args: [-h, pg1.example.test, -d, appdb, -c, "\\i x.sql"]
+    expect: refuse
+    reason: bad_format
+  - name: "\\w writes a local file"
+    args: [-h, pg1.example.test, -d, appdb, -c, "\\w out.sql"]
+    expect: refuse
+    reason: bad_format
+  - name: "\\e starts an editor"
+    args: [-h, pg1.example.test, -d, appdb, -c, "\\e"]
+    expect: refuse
+    reason: bad_format
+  - name: "\\cd changes the folder"
+    args: [-h, pg1.example.test, -d, appdb, -c, "\\cd C:\\"]
+    expect: refuse
+    reason: bad_format
+  - name: "\\setenv sets a variable"
+    args: [-h, pg1.example.test, -d, appdb, -c, "\\setenv PGPASSFILE x"]
+    expect: refuse
+    reason: bad_format
+  - name: "\\lo_export writes a local file"
+    args: [-h, pg1.example.test, -d, appdb, -c, "\\lo_export 1 out.bin"]
+    expect: refuse
+    reason: bad_format
+  - name: "\\c connects to another database"
+    args: [-h, pg1.example.test, -d, appdb, -c, "\\c other"]
+    expect: refuse
+    reason: bad_format
+  - name: a meta-command on a second line is refused as a control character
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1\n\\! calc"]
+    expect: refuse
+    reason: bad_format
+  - name: a tab before a meta-command is a control character
+    args: [-h, pg1.example.test, -d, appdb, -c, "\t\\! calc"]
+    expect: refuse
+    reason: bad_format
+
+  # The flags the gateway adds (D101): never given, nor undone.
+  - name: -X is added by the gateway
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -X]
+    expect: refuse
+    reason: forbidden_flag
+  - name: --no-psqlrc is added by the gateway
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", --no-psqlrc]
+    expect: refuse
+    reason: forbidden_flag
+  - name: -w is added by the gateway
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -w]
+    expect: refuse
+    reason: forbidden_flag
+  - name: --no-password=false is still the gateway's flag
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", --no-password=false]
+    expect: refuse
+    reason: forbidden_flag
+  - name: -W would undo --no-password
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -W]
+    expect: refuse
+    reason: forbidden_flag
+  - name: --password would undo --no-password
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", --password]
+    expect: refuse
+    reason: forbidden_flag
+
+  # Forbidden flags.
+  - name: a local file of SQL
+    args: [-h, pg1.example.test, -d, appdb, -f, x.sql]
+    expect: refuse
+    reason: forbidden_flag
+  - name: an output file
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -o, out.txt]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a log file
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -L, log.txt]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a variable
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -v, "ON_ERROR_STOP=1"]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a variable, long form
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", --set=x=1]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a variable, its other long form
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", --variable, x=1]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a pager through pset
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -P, "pager=on"]
+    expect: refuse
+    reason: forbidden_flag
+  - name: single-step prompts
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -s]
+    expect: refuse
+    reason: forbidden_flag
+  - name: listing every database
+    args: [-h, pg1.example.test, -l]
+    expect: refuse
+    reason: forbidden_flag
+  - name: another port
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -p, "5433"]
+    expect: refuse
+    reason: forbidden_flag
+  - name: another login
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -U, postgres]
+    expect: refuse
+    reason: forbidden_flag
+  - name: a flag outside the grammar
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", --single-transaction]
+    expect: refuse
+    reason: unknown_flag
+
+  # The server: a lower-case host name and nothing else.
+  - name: a list of hosts
+    args: [-h, "pg1.example.test,other.example.test", -d, appdb, -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a socket folder
+    args: [-h, "/tmp", -d, appdb, -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: an abstract socket
+    args: [-h, "@pgsock", -d, appdb, -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a host with a port
+    args: [-h, "pg1.example.test:5433", -d, appdb, -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a host as a URI
+    args: [-h, "postgresql://pg1.example.test", -d, appdb, -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a user name in the host
+    args: [-h, "postgres@pg1.example.test", -d, appdb, -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a host in capitals
+    args: [-h, PG1.example.test, -d, appdb, -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a host that looks like a flag
+    args: [-h, "-pg1", -d, appdb, -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a right-to-left override in the host
+    args: [-h, "pg1\u202E.example.test", -d, appdb, -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+
+  # The database: a name, never a connection string or URI.
+  - name: a connection string as the database
+    args: [-h, pg1.example.test, -d, "dbname=appdb host=other.example.test", -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a key=value as the database
+    args: [-h, pg1.example.test, -d, "host=other.example.test", -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a URI as the database
+    args: [-h, pg1.example.test, -d, "postgresql://other.example.test/appdb", -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a short URI as the database
+    args: [-h, pg1.example.test, -d, "postgres://other.example.test", -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a quoted database
+    args: [-h, pg1.example.test, -d, "'appdb'", -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a space in the database
+    args: [-h, pg1.example.test, -d, "lab db", -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a database that looks like a flag
+    args: [-h, pg1.example.test, -d, "-appdb", -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: a database longer than 63 characters
+    args: [-h, pg1.example.test, -d, "a123456789b123456789c123456789d123456789e123456789f123456789g1234", -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+  - name: an isolate in the database
+    args: [-h, pg1.example.test, -d, "lab\u2068db", -c, "SELECT 1"]
+    expect: refuse
+    reason: bad_format
+
+  # What must be there.
+  - name: no query
+    args: [-h, pg1.example.test, -d, appdb]
+    expect: refuse
+    reason: missing_argument
+  - name: no server, so psql would use PGHOST alone
+    args: [-d, appdb, -c, "SELECT 1"]
+    expect: refuse
+    reason: target_missing
+  - name: no database, so the login's name
+    args: [-h, pg1.example.test, -c, "SELECT 1"]
+    expect: refuse
+    reason: target_missing
+  - name: nothing at all
+    args: []
+    expect: refuse
+    reason: missing_argument
+
+  # Words: there is no command word, and no positional argument.
+  - name: a database as psql's first word
+    args: [appdb, -h, pg1.example.test, -c, "SELECT 1"]
+    expect: refuse
+    reason: unknown_command
+  - name: the command's name typed as a word
+    args: [query, -h, pg1.example.test, -d, appdb, -c, "SELECT 1"]
+    expect: refuse
+    reason: unknown_command
+  - name: a database or user as a positional after the flags
+    args: [-h, pg1.example.test, -c, "SELECT 1", appdb]
+    expect: refuse
+    reason: unexpected_argument
+  - name: double dash does not open a way past the grammar
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", --, -f, x.sql]
+    expect: refuse
+    reason: unexpected_argument
+
+  # Flag styles psql's own parser takes but tg does not.
+  - name: a query given twice
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -c, "SELECT 2"]
+    expect: refuse
+    reason: repeated_flag
+  - name: bundled short flags
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -At]
+    expect: refuse
+    reason: unknown_flag
+  - name: an attached short value
+    args: [-hpg1.example.test, -d, appdb, -c, "SELECT 1"]
+    expect: refuse
+    reason: unknown_flag
+  - name: a separator of five characters
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1", -F, "|||||"]
+    expect: refuse
+    reason: out_of_range
+
+  # D95: an invisible bidirectional formatting character is refused in any
+  # value, the free-form query included.
+  - name: a right-to-left override in a query
+    args: [-h, pg1.example.test, -d, appdb, -c, "SELECT 1 WHERE 'a\u202Eb' = 'x'"]
+    expect: refuse
+    reason: bad_format
+  - name: a right-to-left mark before a meta-command
+    args: [-h, pg1.example.test, -d, appdb, -c, "\u200F\\! calc"]
+    expect: refuse
+    reason: bad_format

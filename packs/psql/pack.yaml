@@ -1,0 +1,117 @@
+# Pack for PostgreSQL through its own client, psql (decisions D97 to
+# D101). Format:
+# docs/pack-format.md (tg-pack/v0). This file is data only.
+#
+# One command: an ad-hoc query, typed as the native psql takes it
+# (tg psql -h <server> -d <database> -c "<query>"). tg does not parse SQL
+# (D49, D98): the connection's login decides what a query can read or change,
+# and tg tracks and logs every query. Read-only logins are recommended.
+schema: tg-pack/v0
+id: psql
+title: PostgreSQL (psql)
+adapter: cli
+
+# The word an agent types after `tg`.
+command: psql
+
+executable:
+  # psql from EDB's Windows binaries zip (pgsql/bin/psql.exe and its DLLs),
+  # found on PATH in local mode: the tool store has no entry for it, because
+  # EDB's download URL needs a file id a person looks up (D100).
+  windows: psql.exe
+  linux: psql
+  # psql.exe is a C program with an ANSI main: Windows converts its command
+  # line to the code page with best-fit mapping, so a full-width backslash
+  # would reach it as \ and a full-width quote as ", splitting an argument
+  # (shown on cp1252). Every value is ASCII only (D102).
+  ansi_command_line: true
+  version:
+    args: ["--version"]
+    # psql reports two parts since PostgreSQL 10 ("psql (PostgreSQL) 17.12"),
+    # read as 17.12.0; a third part is taken when there is one. Unverified on
+    # the EDB build.
+    pattern: 'psql \(PostgreSQL\) (\d+\.\d+(?:\.\d+)?)'
+
+# What a command can act on. The server is the connection's host, one per
+# environment; the database is inside it.
+targets:
+  - kind: server
+    description: >-
+      A database server, named by its host name in lower case
+      (pg1.example.test), as -h/--host gives it: never a port, a list
+      of hosts, a socket folder or a connection string. It is the
+      connection's host.
+    has_environments: true
+  - kind: database
+    description: >-
+      A database on the server, named by -d/--dbname (appdb): a name only,
+      never a connection string or URI.
+    parent: server
+
+connection:
+  # libpq also finds its server in PGHOST. The gateway sets it from the
+  # connection's host, and a command whose -h is another host is denied
+  # (connection.host.target), so the server the whitelist checked is the
+  # one psql reaches.
+  host:
+    env: PGHOST
+    target: server
+  credential:
+    # D99's pattern for PostgreSQL: a login and password, the connection's
+    # credential (never -U, and never a password prompt: the gateway adds
+    # --no-password). Both come only from the connection's credential
+    # reference.
+    variables: [PGUSER, PGPASSWORD]
+
+# D100: local mode on Windows only for now. A core in a container refuses
+# every psql connection with this reason.
+container:
+  refused: >-
+    PostgreSQL (psql) runs only in a local core on Windows for now: a core in
+    a container has no psql (D100); use a local core (mode 1)
+
+environment:
+  set:
+    # The port is fixed per pack: -p/--port is forbidden.
+    PGPORT: "5432"
+    # libpq tries SSL and GSS encryption first and can wait on a server without
+    # them; these defaults skip that. Set PGSSLMODE here if a server needs another mode.
+    PGSSLMODE: disable
+    PGGSSENCMODE: disable
+    PGCONNECT_TIMEOUT: "15"
+  # Never set or passed through: they name another service, server address,
+  # database, password file, startup file, history file or client
+  # certificate, or pass server options.
+  never:
+    - PGSERVICE
+    - PGSERVICEFILE
+    - PGSYSCONFDIR
+    - PGPASSFILE
+    - PGHOSTADDR
+    - PGOPTIONS
+    - PSQLRC
+    - PSQL_HISTORY
+    - PGDATABASE
+    - PGSSLKEY
+    - PGSSLCERT
+    - PGSSLROOTCERT
+
+limits:
+  # Not measured. A shared server can be near its connection limit, so at
+  # most two psql runs at a time.
+  timeout_seconds: 120
+  max_output_bytes: 2000000
+  concurrency: 2
+
+grammars:
+  - file: grammar/14-18.yaml
+    versions: ">=14.0.0 <19.0.0"
+
+tests:
+  - tests/commands.yaml
+
+# No onboarding block: its verify read is required, and the one command must
+# name a database (a required secondary target), which onboarding cannot
+# fill (docs/pack-format.md section 12); onboarding also types a command's
+# words, which a flags-only command does not take. Connect by hand
+# (docs/guide.md, "SQL Server and PostgreSQL").

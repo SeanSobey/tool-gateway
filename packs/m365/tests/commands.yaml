@@ -1,0 +1,209 @@
+# Sample commands for the m365 pack and what the gateway must do with each.
+# `args` is what the agent typed after `tg m365`. Team and channel ids are
+# invented. Whether a team or channel is on the whitelist is policy, not
+# grammar: the core's tests (TestM365PackOnTheFake) cover one outside it.
+schema: tg-pack-tests/v0
+pack: m365
+grammar: grammar/12.x.yaml
+
+cases:
+  - name: the user's own teams
+    args: [teams, team, list, --joined, --output, json]
+    expect: accept
+    command: teams team list
+    backend_args: [teams, team, list, --output, json, --joined]
+
+  - name: short flags are normalised to long ones
+    args: [teams, channel, list, -i, 0b3f2c4e-1111-4222-8333-444455556666, -o, json]
+    expect: accept
+    target: { kind: team, value: 0b3f2c4e-1111-4222-8333-444455556666 }
+    secondary_target: { kind: channel }
+    backend_args: [teams, channel, list, --output, json, --teamId, 0b3f2c4e-1111-4222-8333-444455556666]
+
+  - name: flag=value form
+    args: [teams, message, list, --teamId=0b3f2c4e-1111-4222-8333-444455556666, "--channelId=19:a1b2c3d4e5f6@thread.tacv2", --since=2026-11-28]
+    expect: accept
+    command: teams message list
+    target: { kind: team, value: 0b3f2c4e-1111-4222-8333-444455556666 }
+    secondary_target: { kind: channel, value: "19:a1b2c3d4e5f6@thread.tacv2" }
+    backend_args: [teams, message, list, --teamId, 0b3f2c4e-1111-4222-8333-444455556666, --channelId, "19:a1b2c3d4e5f6@thread.tacv2", --since, "2026-11-28"]
+
+  - name: a timestamp is a date too
+    args: [teams, message, list, -i, 0b3f2c4e-1111-4222-8333-444455556666, -c, "19:a1b2c3d4e5f6@thread.tacv2", -s, "2026-11-28T08:00:00Z"]
+    expect: accept
+    backend_args: [teams, message, list, --teamId, 0b3f2c4e-1111-4222-8333-444455556666, --channelId, "19:a1b2c3d4e5f6@thread.tacv2", --since, "2026-11-28T08:00:00Z"]
+
+  - name: a channel by id names its channel
+    args: [teams, channel, get, --teamId, 0b3f2c4e-1111-4222-8333-444455556666, --id, "19:a1b2c3d4e5f6@thread.tacv2"]
+    expect: accept
+    secondary_target: { kind: channel, value: "19:a1b2c3d4e5f6@thread.tacv2" }
+    backend_args: [teams, channel, get, --teamId, 0b3f2c4e-1111-4222-8333-444455556666, --id, "19:a1b2c3d4e5f6@thread.tacv2"]
+
+  - name: a team by id
+    args: [teams, team, get, -i, 0b3f2c4e-1111-4222-8333-444455556666]
+    expect: accept
+    target: { kind: team, value: 0b3f2c4e-1111-4222-8333-444455556666 }
+    secondary_target: { kind: channel }
+    backend_args: [teams, team, get, --id, 0b3f2c4e-1111-4222-8333-444455556666]
+
+  - name: replies to one message
+    args: [teams, message, reply, list, -i, 0b3f2c4e-1111-4222-8333-444455556666, -c, "19:a1b2c3d4e5f6@thread.skype", -m, "1764316800000"]
+    expect: accept
+    backend_args: [teams, message, reply, list, --teamId, 0b3f2c4e-1111-4222-8333-444455556666, --channelId, "19:a1b2c3d4e5f6@thread.skype", --messageId, "1764316800000"]
+
+  - name: a JMESPath query on the result
+    args: [teams, user, list, -i, 0b3f2c4e-1111-4222-8333-444455556666, --query, "[].displayName"]
+    expect: accept
+    backend_args: [teams, user, list, --query, "[].displayName", --teamId, 0b3f2c4e-1111-4222-8333-444455556666]
+
+  - name: a value that looks like a flag is read as one
+    args: [teams, user, list, -i, 0b3f2c4e-1111-4222-8333-444455556666, --query, --debug]
+    expect: accept
+    backend_args: [teams, user, list, --query=--debug, --teamId, 0b3f2c4e-1111-4222-8333-444455556666]
+
+  - name: a double dash leaves nothing for a command with no arguments
+    args: [teams, team, list, --joined, --, extra]
+    expect: refuse
+    reason: unexpected_argument
+
+  # Forced limits.
+  - name: team list without --joined lists the whole tenant
+    args: [teams, team, list]
+    expect: refuse
+    reason: missing_argument
+
+  - name: team list with --joined=false
+    args: [teams, team, list, --joined=false]
+    expect: refuse
+    reason: missing_argument
+
+  - name: associated teams are refused
+    args: [teams, team, list, --joined, --associated]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: another user's teams are refused
+    args: [teams, team, list, --joined, --userId, someone]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: a message list without --since pulls the whole history
+    args: [teams, message, list, -i, 0b3f2c4e-1111-4222-8333-444455556666, -c, "19:a1b2c3d4e5f6@thread.tacv2"]
+    expect: refuse
+    reason: missing_argument
+
+  - name: --since must be a date
+    args: [teams, message, list, -i, 0b3f2c4e-1111-4222-8333-444455556666, -c, "19:a1b2c3d4e5f6@thread.tacv2", -s, 3d]
+    expect: refuse
+    reason: bad_format
+
+  # Targets.
+  - name: no team
+    args: [teams, channel, list]
+    expect: refuse
+    reason: target_missing
+
+  - name: a message list needs its channel
+    args: [teams, message, list, -i, 0b3f2c4e-1111-4222-8333-444455556666, -s, "2026-11-28"]
+    expect: refuse
+    reason: target_missing
+
+  - name: a team by name is refused
+    args: [teams, channel, list, --teamName, Finance]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: a channel by name is refused
+    args: [teams, channel, member, list, -i, 0b3f2c4e-1111-4222-8333-444455556666, --channelName, General]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: the primary channel without its id is refused
+    args: [teams, channel, get, --teamId, 0b3f2c4e-1111-4222-8333-444455556666, --primary]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: a team id in upper case is not the canonical id
+    args: [teams, channel, list, -i, 0B3F2C4E-1111-4222-8333-444455556666]
+    expect: refuse
+    reason: bad_format
+
+  - name: a team given as a link
+    args: [teams, channel, list, -i, "https://teams.example.test/l/team/0b3f2c4e"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a channel given as a link
+    args: [teams, tab, list, -i, 0b3f2c4e-1111-4222-8333-444455556666, -c, "https://teams.example.test/l/channel/19%3aa1b2"]
+    expect: refuse
+    reason: bad_format
+
+  - name: team given twice
+    args: [teams, user, list, -i, 0b3f2c4e-1111-4222-8333-444455556666, --teamId, 9a8b7c6d-5555-4666-8777-888899990000]
+    expect: refuse
+    reason: repeated_flag
+
+  # m365 reads @file option values from a local file (at_files).
+  - name: an option value that names a file is refused
+    args: [teams, user, list, -i, 0b3f2c4e-1111-4222-8333-444455556666, --query, "@query.txt"]
+    expect: refuse
+    reason: bad_format
+
+  # Forbidden flags.
+  - name: debug logging is forbidden
+    args: [teams, team, list, --joined, --debug]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: verbose logging is forbidden
+    args: [teams, team, list, --joined, --verbose]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: a tab by name is refused
+    args: [teams, tab, get, --teamId, 0b3f2c4e-1111-4222-8333-444455556666, --channelId, "19:a1b2c3d4e5f6@thread.tacv2", --name, Wiki]
+    expect: refuse
+    reason: forbidden_flag
+
+  # Commands left out of the grammar.
+  - name: sending a message is a write, not in the grammar
+    args: [teams, message, send, -t, 0b3f2c4e-1111-4222-8333-444455556666, -c, "19:a1b2c3d4e5f6@thread.tacv2", -m, hello]
+    expect: refuse
+    reason: unknown_command
+
+  - name: chats are left out
+    args: [teams, chat, list]
+    expect: refuse
+    reason: unknown_command
+
+  - name: chat messages are left out
+    args: [teams, chat, message, list, -i, "19:abc@thread.v2"]
+    expect: refuse
+    reason: unknown_command
+
+  - name: an arbitrary web request is not in the grammar
+    args: [request, --url, "https://graph.example.test/v1.0/me"]
+    expect: refuse
+    reason: unknown_command
+
+  - name: signing in is not in the grammar
+    args: [login, --authType, browser]
+    expect: refuse
+    reason: unknown_command
+
+  - name: other groups are not in the grammar
+    args: [spo, site, list]
+    expect: refuse
+    reason: unknown_command
+
+  - name: bundled short flags are refused
+    args: [teams, team, list, -jo, json]
+    expect: refuse
+    reason: unknown_flag
+
+  # D95: an invisible bidirectional formatting character is refused in any
+  # value, a free-form filter included.
+  - name: a right-to-left override in a query
+    args: [teams, team, list, --joined, --query, "[?displayName=='a\u202Eb']"]
+    expect: refuse
+    reason: bad_format

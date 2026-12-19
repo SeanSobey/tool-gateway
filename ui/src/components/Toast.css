@@ -1,0 +1,11 @@
+.toasts{position:fixed;right:16px;bottom:16px;z-index:90;display:flex;flex-direction:column;gap:8px;align-items:flex-end;
+  max-width:calc(100vw - 32px);pointer-events:none}
+.toast{pointer-events:auto;display:flex;align-items:flex-start;gap:10px;min-width:260px;max-width:400px;padding:10px 10px 10px 12px;
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--elev-3)}
+.toast.good{border-left:3px solid var(--good)}
+.toast.crit{border-left:3px solid var(--crit)}
+.toast-icon{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;flex:0 0 auto;margin-top:1px}
+.toast.good .toast-icon{background:var(--good-soft);color:var(--good-ink)}
+.toast.crit .toast-icon{background:var(--crit-soft);color:var(--crit-ink)}
+.toast-text{display:grid;gap:2px;flex:1 1 auto;font-size:13px;min-width:0}
+.toast-text span{color:var(--muted);overflow-wrap:anywhere}

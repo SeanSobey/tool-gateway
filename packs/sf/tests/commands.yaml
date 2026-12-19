@@ -1,0 +1,220 @@
+# Sample commands for the sf pack and what the gateway must do with each.
+# `args` is what the agent typed after `tg sf`. Org names are invented.
+schema: tg-pack-tests/v0
+pack: sf
+grammar: grammar/2.x.yaml
+
+cases:
+  - name: query with long flags
+    args: [data, query, --target-org, dev.user@example.test, --query, "SELECT Id FROM Account LIMIT 5", --json]
+    expect: accept
+    command: data query
+    target: { kind: org, value: dev.user@example.test }
+    backend_args: [data, query, --target-org, dev.user@example.test, --json, --query, "SELECT Id FROM Account LIMIT 5"]
+
+  - name: short flags are normalised to long ones
+    args: [data, query, -o, dev.user@example.test, -q, "SELECT Id FROM Case", -r, csv, -t]
+    expect: accept
+    target: { kind: org, value: dev.user@example.test }
+    backend_args: [data, query, --target-org, dev.user@example.test, --query, "SELECT Id FROM Case", --use-tooling-api, --result-format, csv]
+
+  - name: flag=value form
+    args: [sobject, describe, --target-org=dev.user@example.test, --sobject=Account]
+    expect: accept
+    command: sobject describe
+    backend_args: [sobject, describe, --target-org, dev.user@example.test, --sobject, Account]
+
+  - name: a query that looks like a flag stays a value
+    args: [data, query, -o, dev.user@example.test, --query, "--file=/etc/passwd"]
+    expect: accept
+    backend_args: [data, query, --target-org, dev.user@example.test, --query=--file=/etc/passwd]
+
+  - name: query text with quotes, brackets and operators is an ordinary value
+    args: [data, query, -o, dev.user@example.test, -q, "SELECT Id, (SELECT Id FROM Contacts) FROM Account WHERE Name != 'a&b' AND Id IN ('x')"]
+    expect: accept
+    backend_args: [data, query, --target-org, dev.user@example.test, --query, "SELECT Id, (SELECT Id FROM Contacts) FROM Account WHERE Name != 'a&b' AND Id IN ('x')"]
+
+  - name: the tooling API and all-rows flags stay in the grammar
+    args: [data, query, -o, dev.user@example.test, -q, "SELECT Id FROM ApexClass", --use-tooling-api, --all-rows]
+    expect: accept
+    backend_args: [data, query, --target-org, dev.user@example.test, --query, "SELECT Id FROM ApexClass", --use-tooling-api, --all-rows]
+
+  # Targets. The gateway always passes the org; sf would otherwise use the
+  # caller's configured default org.
+  - name: no target-org, so no default org
+    args: [data, query, --query, "SELECT Id FROM Account"]
+    expect: refuse
+    reason: target_missing
+
+  - name: a hint never names an org
+    args: [sobject, list]
+    hints: { git_remote: group/project }
+    expect: refuse
+    reason: target_missing
+
+  - name: an alias is refused, because it resolves inside the caller's sf config
+    args: [data, query, --target-org, example-dev-org, --query, "SELECT Id FROM Account"]
+    expect: refuse
+    reason: bad_format
+
+  # The grammar cannot tell a username from an alias shaped like one: such a
+  # value is passed on exactly as given and the whitelist sees exactly it. In
+  # local mode sf looks it up as an alias first (accepted, threat model A4).
+  - name: an email-shaped value is passed on exactly as given
+    args: [sobject, list, --target-org, my-alias@example.test]
+    expect: accept
+    target: { kind: org, value: my-alias@example.test }
+    backend_args: [sobject, list, --target-org, my-alias@example.test]
+
+  - name: target-org given twice
+    args: [sobject, list, -o, dev.user@example.test, --target-org, prod.user@example.test]
+    expect: refuse
+    reason: repeated_flag
+
+  - name: deprecated alias of target-org
+    args: [sobject, list, --targetusername, prod.user@example.test]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: deprecated short alias of target-org
+    args: [sobject, list, -u, prod.user@example.test]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: an org given as a URL
+    args: [sobject, list, -o, "https://example.my.salesforce.test"]
+    expect: refuse
+    reason: bad_format
+
+  - name: an org value that looks like a flag
+    args: [sobject, list, --target-org, "--json"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a username with a path in it
+    args: [sobject, list, -o, "dev.user@example.test/../x"]
+    expect: refuse
+    reason: bad_format
+
+  # Commands outside the grammar.
+  - name: apex run is not in the grammar
+    args: [apex, run, -o, dev.user@example.test, --file, script.apex]
+    expect: refuse
+    reason: unknown_command
+
+  - name: a write command is not in the grammar
+    args: [data, create, record, -o, dev.user@example.test, --sobject, Account, --values, "Name=x"]
+    expect: refuse
+    reason: unknown_command
+
+  - name: org list has no target and is not in the grammar
+    args: [org, list]
+    expect: refuse
+    reason: unknown_command
+
+  - name: a deploy is not in the grammar
+    args: [project, deploy, start, -o, dev.user@example.test]
+    expect: refuse
+    reason: unknown_command
+
+  # Local files (D51).
+  - name: query from a local file is forbidden
+    args: [data, query, -o, dev.user@example.test, --file, query.soql]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: short form of the file flag is forbidden
+    args: [data, query, -o, dev.user@example.test, -f, query.soql]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: writing an output file is forbidden
+    args: [data, query, -o, dev.user@example.test, -q, "SELECT Id FROM Account", --output-file, out.csv]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: flags-dir is forbidden on every command
+    args: [sobject, describe, -o, dev.user@example.test, -s, Account, --flags-dir, ./flags]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: flags-dir is forbidden on data query too
+    args: [data, query, -o, dev.user@example.test, --flags-dir, ./flags]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: a log written to a local folder is forbidden
+    args: [apex, get, log, -o, dev.user@example.test, -n, "1", --output-dir, ./logs]
+    expect: refuse
+    reason: forbidden_flag
+
+  # Values.
+  - name: double dash does not open a way past the grammar
+    args: [data, query, -o, dev.user@example.test, --, --file, x]
+    expect: refuse
+    reason: unexpected_argument
+
+  - name: log id and number
+    args: [apex, get, log, -o, dev.user@example.test, -i, 07L000000000001AAA]
+    expect: accept
+    command: apex get log
+    backend_args: [apex, get, log, --target-org, dev.user@example.test, --log-id, 07L000000000001AAA]
+
+  - name: a log id that is not a Salesforce id
+    args: [apex, get, log, -o, dev.user@example.test, -i, "../../x"]
+    expect: refuse
+    reason: bad_format
+
+  - name: too many logs
+    args: [apex, get, log, -o, dev.user@example.test, -n, "500"]
+    expect: refuse
+    reason: out_of_range
+
+  - name: an object name with a dot
+    args: [sobject, describe, -o, dev.user@example.test, -s, "Account.Name"]
+    expect: refuse
+    reason: bad_format
+
+  - name: result format outside the enum
+    args: [data, query, -o, dev.user@example.test, -q, "SELECT Id FROM Account", -r, xml]
+    expect: refuse
+    reason: bad_format
+
+  - name: an api version that is not a version
+    args: [apex, list, log, -o, dev.user@example.test, --api-version, "latest"]
+    expect: refuse
+    reason: bad_format
+
+  - name: org display parses, but stays disabled because it prints the access token
+    args: [org, display, -o, dev.user@example.test]
+    expect: accept
+    command: org display
+    backend_args: [org, display, --target-org, dev.user@example.test]
+
+  - name: bundled short flags
+    args: [data, query, -o, dev.user@example.test, -tq, x]
+    expect: refuse
+    reason: unknown_flag
+
+  # In docker mode the core itself imports the connection's login; an
+  # agent can never sign in, import a login or print one.
+  - name: the auth-URL import is not in the grammar
+    args: [org, login, sfdx-url, --sfdx-url-stdin, "-"]
+    expect: refuse
+    reason: unknown_command
+
+  - name: an access-token login is not in the grammar
+    args: [org, login, access-token, --instance-url, https://example.my.salesforce.test]
+    expect: refuse
+    reason: unknown_command
+
+  # D95: an invisible bidirectional formatting character is refused in any
+  # value, a free-form query included.
+  - name: a right-to-left override in a query
+    args: [data, query, --target-org, dev.user@example.test, --query, "SELECT Id FROM Account WHERE Name = 'a\u202Eb'"]
+    expect: refuse
+    reason: bad_format
+  - name: a directional isolate in an org
+    args: [sobject, list, --target-org, "dev.user@\u2066example.test"]
+    expect: refuse
+    reason: bad_format

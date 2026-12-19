@@ -1,0 +1,172 @@
+# Pack for Jira and Confluence through Atlassian's `twg` CLI.
+# Format: docs/pack-format.md (tg-pack/v0). This file is data only.
+schema: tg-pack/v0
+id: twg
+title: Jira and Confluence (twg CLI)
+adapter: cli
+
+# The word an agent types after `tg`.
+command: twg
+
+executable:
+  windows: twg.exe
+  linux: twg
+  version:
+    args: ["--version"]
+    # The exact output of twg --version is not fixed: the first version number in it is taken. To confirm.
+    pattern: '(\d+\.\d+\.\d+)'
+
+# What a command can act on. Whitelists are written against these kinds.
+# The site is the primary target of every command. Jira projects and
+# Confluence spaces are secondary targets inside it (decision D56):
+# a whitelist with project or space entries for a site lets through only a
+# command that names a matching one, or any command when it holds "*" for
+# that site (architecture.md section 9).
+targets:
+  - kind: site
+    description: >-
+      An Atlassian site that holds Jira and Confluence, named by its host name
+      in lower case (jira.example.test), always passed with --site.
+    has_environments: false
+  - kind: project
+    parent: site
+    description: >-
+      A Jira project inside a site, named by its key (PROJ). Named only by the
+      project part of an issue key argument; never read from a JQL query.
+  - kind: space
+    parent: site
+    description: >-
+      A Confluence space inside a site, named by its key (ENG), given with
+      --space. Never read from a CQL query or worked out from a content id.
+  # Pages (D139, D153): the Confluence writes' target inside a site. A
+  # write entry names one page id (a tenant's and a profile's exactly; "*"
+  # only in the platform's whitelist for tenants). No command of the grammar
+  # names a page yet; the format says what an entry's key is until one does.
+  - kind: page
+    parent: site
+    format: confluence-id
+    description: >-
+      A Confluence page inside a site, named by its numeric content id
+      (12345). Never worked out from a title, a space or a URL.
+
+# How a connection reaches the CLI. The connection's host is the site: the
+# gateway sets TWG_SITE to it on every run, in every mode, and
+# the site is also passed with --site on every command. A command whose
+# --site is not the connection's host is denied (host.target), so the site
+# the whitelist checked is the site twg is pointed at. twg 1.4.6 refuses
+# every site command without TWG_SITE or a saved default site
+# (TWG_DEFAULT_SITE_REQUIRED, even with --site), and with TWG_SITE it needs
+# no saved login or site: it fetches the cloud id from the site itself
+# (/_edge/tenant_info) and caches it in its config folder.
+# In local mode TWG_SITE is set too (the format
+# has no host variable for docker mode only); with the developer's own
+# login that is expected to be harmless, but it is not tested against a real instance.
+connection:
+  host:
+    env: TWG_SITE
+    target: site
+  credential:
+    # Local mode: set nothing, so the developer's own twg login is used.
+    host: {}
+    # Docker mode (hosted modes later): one config folder per
+    # connection (TWG_CONFIG_DIR) and the developer's TWG app token in
+    # TWG_TOKEN, from the connection's credential reference on every run.
+    # The TWG app token is the one made from twg's own link (the Atlassian
+    # API token page with appId=twg and selectedScopes=all): its scopes are
+    # "all", write included, and one token reads Jira and Confluence. twg
+    # sends TWG_TOKEN as a Bearer token when TWG_USER is unset; that is the
+    # route verified against a real instance (twg 1.4.6), so a TWG app token is used WITHOUT
+    # TWG_USER. A generic scoped API token was refused (401) both alone and
+    # with TWG_USER.
+    # TWG_USER (the account's email) makes twg send TWG_TOKEN as Basic, for
+    # a classic (unscoped) API token: kept as an optional route, NOT tested.
+    # No login import and no seeded auth.conf are needed (twg has no
+    # non-interactive login).
+    isolated:
+      config_dir_env: TWG_CONFIG_DIR
+      secret_env: TWG_TOKEN
+      optional_env: [TWG_USER]
+
+# Applied to every run, in every mode.
+environment:
+  set:
+    NO_COLOR: "1"
+    NODE_USE_SYSTEM_CA: "1"   # in case twg is built on Node; harmless otherwise. To confirm.
+    # Telemetry and update switches. DO_NOT_TRACK must be exactly "1": verified
+    # live to stop twg's command telemetry spool (tmp/twg-command-telemetry).
+    # The other two are read from twg's code; their effect is unverified.
+    DO_NOT_TRACK: "1"
+    TWG_BACKGROUND_UPDATE_CHECK: "0"
+    TWG_DISABLE_3P_DATA_TELEMETRY: "1"
+  # Never set or passed through: they choose the site or profile, or carry a
+  # credential. TWG_SITE is still set, from the connection only
+  # (connection.host.env); TWG_TOKEN and TWG_USER are filled only from the
+  # connection's credential reference, in docker mode. TWG_TOKEN_MODE was
+  # removed in twg 1.4.6 and is an error when set. TWG_DOMAIN is twg's
+  # fallback for the site (site = TWG_SITE ?? TWG_DOMAIN, from its code), so
+  # it could choose the site too.
+  never:
+    - TWG_SITE
+    - TWG_DOMAIN
+    - TWG_PROFILE
+    - TWG_TOKEN
+    - TWG_USER
+    - TWG_TOKEN_MODE
+    - TWG_OAUTH_ACCESS_TOKEN
+    - TWG_ADMIN_TOKEN
+    - TWG_AUTH_STORAGE_KEY
+    - NODE_OPTIONS
+  # twg.exe is a program of its own and needs no PATH.
+
+limits:
+  timeout_seconds: 120
+  max_output_bytes: 2000000
+  concurrency: 4
+
+grammars:
+  - file: grammar/1.x.yaml
+    versions: ">=1.4.6 <2.0.0"
+
+tests:
+  - tests/commands.yaml
+
+# Guided set-up of a connection (decision D71; docs/pack-format.md
+# section 12). Data only, read by the core's onboarding and its front ends.
+# The connection's host is the site (connection.host.target), so every
+# read's target is filled from it and there is nothing to pick; no read of
+# the grammar lists projects or spaces, so there is no targets_from.
+onboarding:
+  # An invented host of the kind the connection's host is, shown as the
+  # example where the person types it.
+  host_example: jira.example.test
+  credential_help:
+    local:
+      text: >-
+        Nothing to create: sign in once with twg login on this machine. A
+        local core runs twg with your own login; the connection's host is
+        your Atlassian site.
+    docker:
+      text: >-
+        A TWG app token, made from twg's own link to the Atlassian API token
+        page (change the expiry there if you want). Its scopes are all,
+        write included: the gateway keeps twg to reads. Leave TWG_USER unset.
+      # From twg's own code (docs/guide.md, "Jira and Confluence: the TWG app
+      # token"); the expiry, 30 days, is this pack's choice.
+      link: "https://id.atlassian.com/manage-profile/security/api-tokens?autofillToken=&appId=twg&selectedScopes=all&expiryDays=30"
+  variables:
+    - name: TWG_TOKEN
+      prompt: Your TWG app token
+  # Every twg read takes an id, a text, a query or a space; a text search
+  # for one item is the cheapest. The verify read itself has not been run
+  # against a real instance (get and query have).
+  verify:
+    command: jira workitem search
+    args: [tg, --limit, "1", --output, json]
+  default_reads:
+    - jira workitem get
+    - jira workitem search
+    - jira workitem query
+    - confluence content get
+    - confluence content list
+    - confluence search query
+    - confluence search text

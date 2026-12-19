@@ -1,0 +1,173 @@
+# Grammar for rd 2.x. Format: docs/pack-format.md (tg-grammar/v0).
+# Drafted with `tg packs generate --from rd` from listing/rd-2.2.1-help.json
+# (rd's picocli --help text, parsed into JSON; captured from rd
+# 2.2.1), then curated. rd has no listing of its own and no read or write
+# marker: each command here was stated a read from its help text. The help
+# gives no types: every int and enum below is inferred from the help's
+# wording (docs/pack-format.md section 9 says so).
+# Only what is listed here is accepted. Everything else is refused.
+#
+# Left out on purpose:
+#   - run, retry, adhoc: they run jobs, commands or scripts (adhoc -u even
+#     downloads one); executions kill|delete*, jobs enable|disable|load|purge|
+#     reschedule*|unschedule*|files load, projects create|delete|configure set|
+#     update|delete|acls create|update|delete|readme put|delete|archives
+#     import|scm setup|enable|disable|perform, system acls and mode changes,
+#     scheduler takeover, cluster mode, plugins upload|install|uninstall,
+#     users edit, license store: writes.
+#   - tokens and keys: tokens create|list|info can print token values, keys
+#     get prints key material; credentials stay out.
+#   - projects info and projects configure get: they print the project's
+#     configuration, whose properties can hold plugin secrets.
+#   - projects archives export, projects scm config: they write local files.
+#   - executions info|state|follow, jobs info|forecast, jobs files list|info:
+#     addressed only by an execution or job id, which cannot say its project;
+#     the whitelist would never see it.
+#   - system info, metrics, scheduler jobs, nodes outside a project, users,
+#     plugins list, license status: server-wide, with no project to check.
+#   - acl: works on local policy files.
+#
+# The server is the connection (RD_URL); no flag selects it. The project is
+# the target of every command here and is required: rd would otherwise use a
+# default project. rd's parser (picocli) reads an argument that starts with
+# "@" as a file of more arguments, so every value starting with "@" is
+# refused (at_files). A node filter is free-form (D49, D50).
+schema: tg-grammar/v0
+pack: rd
+versions: ">=2.2.1 <3.0.0"
+at_files: true
+
+shared_flags:
+  project:
+    long: --project
+    short: -p
+    type: string
+    format: rundeck-project
+    target: project
+  allow_cross_origin_redirect:
+    long: --allow-cross-origin-redirect
+    type: bool
+    forbidden: Would follow a redirect to another host and send the token there.
+  outformat:
+    # rd's short name is -%, which a grammar cannot hold.
+    long: --outformat
+    type: string
+    max_length: 500
+  verbose:
+    long: --verbose
+    short: -v
+    type: bool
+  # Execution filters shared by executions query and executions metrics.
+  adhoconly: { long: --adhoconly, short: -A, type: bool }
+  jobonly: { long: --jobonly, short: -J, type: bool }
+  recent: { long: --recent, short: -d, type: string, max_length: 16 }
+  older: { long: --older, short: -O, type: string, max_length: 16 }
+  group: { long: --group, short: -g, type: string, max_length: 500 }
+  groupexact: { long: --groupexact, short: -G, type: string, max_length: 500 }
+  jobids: { long: --jobids, short: -i, type: string, max_length: 200, repeatable: true }
+  jobs: { long: --jobs, short: -j, type: string, max_length: 500, repeatable: true }
+  name: { long: --name, short: -n, type: string, max_length: 500 }
+  nameexact: { long: --nameexact, short: -N, type: string, max_length: 500 }
+  status: { long: --status, short: -s, type: enum, values: [running, succeeded, failed, aborted] }
+  user: { long: --user, short: -u, type: string, max_length: 200 }
+  xjobids: { long: --xjobids, short: -x, type: string, max_length: 200, repeatable: true }
+  xjobs: { long: --xjobs, short: -X, type: string, max_length: 500, repeatable: true }
+  xgroup: { long: --xgroup, type: string, max_length: 500 }
+  xgroupexact: { long: --xgroupexact, type: string, max_length: 500 }
+  xname: { long: --xname, type: string, max_length: 500 }
+  xnameexact: { long: --xnameexact, type: string, max_length: 500 }
+
+commands:
+  # No target: lists project names whatever the whitelists say, so an
+  # agent can find the projects it may use.
+  - path: projects list
+    summary: List the server's projects (not limited by the whitelist).
+    operation: read
+    risk: low
+    target: {required: false, from: []}
+    use: [allow_cross_origin_redirect, outformat, verbose]
+
+  - path: projects readme get
+    summary: Show one project's readme.md, or its motd.md with --motd.
+    operation: read
+    risk: low
+    target: {required: true, from: [flag:project]}
+    use: [project, allow_cross_origin_redirect]
+    flags:
+      - { long: --motd, short: -m, type: bool }
+
+  - path: projects acls list
+    summary: List one project's ACL policy files.
+    operation: read
+    risk: low
+    target: {required: true, from: [flag:project]}
+    use: [project, allow_cross_origin_redirect, outformat, verbose]
+
+  - path: projects acls get
+    summary: Show one ACL policy file of one project.
+    operation: read
+    risk: low
+    target: {required: true, from: [flag:project]}
+    use: [project, allow_cross_origin_redirect]
+    flags:
+      # rd requires it (the usage shows -n=<name> outside brackets).
+      - { long: --name, short: -n, type: string, max_length: 200, required: true }
+
+  - path: jobs list
+    summary: List the jobs of one project.
+    operation: read
+    risk: low
+    target: {required: true, from: [flag:project]}
+    use: [project, allow_cross_origin_redirect, outformat, verbose]
+    flags:
+      - { long: --file, short: -f, type: string, forbidden: Writes the job definitions to a local file. }
+      - { long: --format, short: -F, type: string, forbidden: "Only for --file, which is forbidden." }
+      - { long: --group, short: -g, type: string, max_length: 500 }
+      - { long: --groupxact, short: -G, type: string, max_length: 500 }
+      - { long: --idlist, short: -i, type: string, max_length: 2000 }
+      - { long: --job, short: -j, type: string, max_length: 500 }
+      - { long: --jobxact, short: -J, type: string, max_length: 500 }
+
+  - path: executions list
+    summary: List the running executions of one project.
+    operation: read
+    risk: low
+    target: {required: true, from: [flag:project]}
+    use: [project, allow_cross_origin_redirect, outformat, verbose]
+    flags:
+      - { long: --max, short: -m, type: int, min: 1, max: 1000 }
+      - { long: --offset, short: -o, type: int, min: 0, max: 1000000 }
+
+  # Without --autopage rd returns one page of at most --max results.
+  - path: executions query
+    summary: Query the past executions of one project.
+    operation: read
+    risk: medium
+    target: {required: true, from: [flag:project]}
+    use: [project, allow_cross_origin_redirect, outformat, verbose, adhoconly, jobonly, recent, older, group, groupexact,
+          jobids, jobs, name, nameexact, status, user, xjobids, xjobs, xgroup, xgroupexact, xname, xnameexact]
+    flags:
+      - { long: --max, short: -m, type: int, min: 1, max: 1000 }
+      - { long: --offset, short: -o, type: int, min: 0, max: 1000000 }
+      - { long: --noninteractive, type: bool }
+      - { long: --autopage, type: bool, forbidden: "Loads every page of results; page with --max and --offset." }
+
+  - path: executions metrics
+    summary: Show execution metrics (counts, durations) over a query of one project.
+    operation: read
+    risk: low
+    target: {required: true, from: [flag:project]}
+    use: [project, allow_cross_origin_redirect, outformat, verbose, adhoconly, jobonly, recent, older, group, groupexact,
+          jobids, jobs, name, nameexact, status, user, xjobids, xjobs, xgroup, xgroupexact, xname, xnameexact]
+
+  # Free-form (D49): the node filter is not parsed. rd also takes the filter
+  # as trailing words; the grammar takes it only with --filter.
+  - path: nodes list
+    summary: "List the nodes of one project, optionally through a node filter. Free-form: any filter."
+    operation: read
+    risk: medium
+    free_form: true
+    target: {required: true, from: [flag:project]}
+    use: [project, allow_cross_origin_redirect, outformat, verbose]
+    flags:
+      - { long: --filter, short: -F, type: string, max_length: 2000, free_form: true }

@@ -1,0 +1,14 @@
+.env-table td{vertical-align:top}
+.env-id{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.env-id code{font-family:var(--mono);font-size:12.5px}
+.env-retired{padding:8px 16px 12px}
+.env-retired summary{cursor:pointer;font-weight:600;padding:4px 0}
+.env-retired li{padding:6px 0;border-top:1px solid var(--line)}
+.env-retired li:first-child{border-top:0}
+.env-table{width:100%}
+.env-table td.row-actions{width:1%}
+.env-table .row-actions>*+*{margin-left:4px}
+.env-facts{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px;margin:0 0 20px}
+.env-facts dt{color:var(--muted)}
+.env-facts dd{margin:0}
+.env-manage-actions{display:flex;flex-direction:column;align-items:stretch;gap:8px}

@@ -1,0 +1,12 @@
+.illus{display:block;margin:0 auto;overflow:visible}
+.illus-shadow{fill:var(--surface-3);opacity:.7}
+.illus-card{fill:var(--surface);stroke:var(--line);stroke-width:1.5}
+.illus-card.back{fill:var(--surface-2)}
+.illus-line{fill:color-mix(in srgb,var(--brand) 55%,var(--surface-3))}
+.illus-line.soft{fill:var(--surface-3)}
+.illus-accent{fill:var(--brand);opacity:.9}
+.illus-ring{fill:color-mix(in srgb,var(--brand) 10%,transparent);stroke:var(--brand);stroke-width:3}
+.illus-stroke{fill:none;stroke:var(--muted);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.illus-stroke.accent{stroke:var(--brand)}
+/* Idle float settles after two slow cycles so it never keeps moving beside text being read. */
+.illus .float{animation:idle-float 6s var(--ease-in-out) 2;transform-box:fill-box;transform-origin:center}

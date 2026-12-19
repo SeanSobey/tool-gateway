@@ -1,0 +1,362 @@
+# Sample commands for the twg pack and what the gateway must do with each.
+# `args` is what the agent typed after `tg twg`. Sites, keys and ids are invented.
+schema: tg-pack-tests/v0
+pack: twg
+grammar: grammar/1.x.yaml
+
+cases:
+  - name: issue with long flags
+    args: [jira, workitem, get, PROJ-123, --site, jira.example.test, --output, json, --comments]
+    expect: accept
+    command: jira workitem get
+    target: { kind: site, value: jira.example.test }
+    secondary_target: { kind: project, value: PROJ }
+    backend_args: [jira, workitem, get, PROJ-123, --site, jira.example.test, --output, json, --comments]
+
+  - name: short flags are normalised to long ones
+    args: [jira, workitem, get, PROJ-123, -s, jira.example.test, -o, jsonl]
+    expect: accept
+    backend_args: [jira, workitem, get, PROJ-123, --site, jira.example.test, --output, jsonl]
+
+  - name: flag=value form
+    args: [confluence, content, list, --site=jira.example.test, --space=ENG, --limit=10]
+    expect: accept
+    command: confluence content list
+    secondary_target: { kind: space, value: ENG }
+    backend_args: [confluence, content, list, --site, jira.example.test, --space, ENG, --limit, "10"]
+
+  - name: JQL is an ordinary argument
+    args: [jira, workitem, query, "project = PROJ AND status != Done ORDER BY updated DESC", -s, jira.example.test]
+    expect: accept
+    command: jira workitem query
+    target: { kind: site, value: jira.example.test }
+    # The JQL names a project, but the gateway never reads it (D49).
+    secondary_target: { kind: project }
+    backend_args: [jira, workitem, query, "project = PROJ AND status != Done ORDER BY updated DESC", --site, jira.example.test]
+
+  - name: CQL is an ordinary argument
+    args: [confluence, search, query, "type=page AND space=ENG", -s, jira.example.test, --limit, "5"]
+    expect: accept
+    secondary_target: { kind: space }
+    backend_args: [confluence, search, query, "type=page AND space=ENG", --site, jira.example.test, --limit, "5"]
+
+  - name: a query that starts with a dash is read as the flag it names
+    args: [jira, workitem, query, "--cloud-id=x", -s, jira.example.test]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: a query that starts with a dash and names no flag
+    args: [jira, workitem, query, "-project = PROJ", -s, jira.example.test]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: a query after a double dash that looks like a flag
+    args: [jira, workitem, query, -s, jira.example.test, --, "--cloud-id=x"]
+    expect: refuse
+    reason: bad_format
+
+  - name: text search
+    args: [jira, workitem, search, "login fails", -s, jira.example.test, --limit, "20"]
+    expect: accept
+    secondary_target: { kind: project }
+    backend_args: [jira, workitem, search, "login fails", --site, jira.example.test, --limit, "20"]
+
+  - name: page by id
+    args: [confluence, content, get, "12345", -s, jira.example.test, --detail, full]
+    expect: accept
+    # A content id does not say its space; the gateway never asks Confluence.
+    secondary_target: { kind: space }
+    backend_args: [confluence, content, get, "12345", --site, jira.example.test, --detail, full]
+
+  - name: confluence text search
+    args: [confluence, search, text, "launch plan", -s, jira.example.test, --updated-since, 7d]
+    expect: accept
+    secondary_target: { kind: space }
+    backend_args: [confluence, search, text, "launch plan", --site, jira.example.test, --updated-since, 7d]
+
+  # Targets. The gateway always passes --site; twg would otherwise use
+  # TWG_SITE, TWG_PROFILE or the saved default profile.
+  - name: no site, so no default profile
+    args: [jira, workitem, get, PROJ-123]
+    expect: refuse
+    reason: target_missing
+
+  - name: a site given as a URL
+    args: [jira, workitem, get, PROJ-123, --site, "https://other.example.test"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a site in upper case
+    args: [jira, workitem, get, PROJ-123, --site, JIRA.EXAMPLE.TEST]
+    expect: refuse
+    reason: bad_format
+
+  - name: site given twice
+    args: [jira, workitem, get, PROJ-123, -s, jira.example.test, --site, other.example.test]
+    expect: refuse
+    reason: repeated_flag
+
+  # The gateway sets TWG_SITE to the connection's host, and the
+  # core denies a --site that is not that host (TestTwgSiteIsConnectionHost
+  # in internal/core; these cases have no connection). The grammar keeps
+  # every --site a plain lower-case host name, so the comparison is exact.
+  - name: a site with a port
+    args: [jira, workitem, get, PROJ-123, --site, "jira.example.test:443"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a site with a trailing dot
+    args: [jira, workitem, get, PROJ-123, --site, "jira.example.test."]
+    expect: refuse
+    reason: bad_format
+
+  - name: a site with a user name
+    args: [jira, workitem, get, PROJ-123, --site, "alex@jira.example.test"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a site with a path
+    args: [confluence, content, get, "12345", --site, "jira.example.test/wiki"]
+    expect: refuse
+    reason: bad_format
+
+  - name: an empty site
+    args: [jira, workitem, get, PROJ-123, --site=]
+    expect: refuse
+    reason: bad_format
+
+  - name: saving a default site is not in the grammar
+    args: [setup, default-site, --site, other.example.test]
+    expect: refuse
+    reason: unknown_command
+
+  - name: a profile flag is not in the grammar
+    args: [jira, workitem, get, PROJ-123, --profile, other]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: cloud id override is forbidden
+    args: [jira, workitem, query, "project = PROJ", -s, jira.example.test, --cloud-id, abc]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: inline GraphQL variables are forbidden
+    args: [jira, workitem, get, PROJ-123, -s, jira.example.test, --variables-json, "{}"]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: an access link is forbidden
+    args: [confluence, content, get, "12345", -s, jira.example.test, --access-link, "https://other.example.test/x"]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: an issue given as a URL
+    args: [jira, workitem, get, "https://other.example.test/browse/PROJ-1", -s, jira.example.test]
+    expect: refuse
+    reason: bad_format
+
+  - name: an issue given as an ARI
+    args: [jira, workitem, get, "ari:cloud:jira:00000000-0000-0000-0000-000000000000:issue/1", -s, jira.example.test]
+    expect: refuse
+    reason: bad_format
+
+  - name: content given as a URL
+    args: [confluence, content, get, "https://other.example.test/wiki/pages/1", -s, jira.example.test]
+    expect: refuse
+    reason: bad_format
+
+  - name: a second issue key is refused
+    args: [jira, workitem, get, PROJ-1, PROJ-2, -s, jira.example.test]
+    expect: refuse
+    reason: unexpected_argument
+
+  - name: the issue key flag is forbidden
+    args: [jira, workitem, get, -s, jira.example.test, --id, PROJ-1]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: the jql flag is forbidden
+    args: [jira, workitem, query, -s, jira.example.test, --jql, "project = PROJ"]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: the cql flag is forbidden
+    args: [confluence, search, query, -s, jira.example.test, --cql, "type=page"]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: writing a local file is forbidden
+    args: [jira, workitem, get, PROJ-1, -s, jira.example.test, --output-file, out.json]
+    expect: refuse
+    reason: forbidden_flag
+
+  # Commands outside the grammar.
+  - name: a write is not in the grammar
+    args: [jira, workitem, create, -s, jira.example.test, --summary, x]
+    expect: refuse
+    reason: unknown_command
+
+  - name: a page update is not in the grammar
+    args: [confluence, content, update, "12345", -s, jira.example.test]
+    expect: refuse
+    reason: unknown_command
+
+  - name: login is not in the grammar
+    args: [login]
+    expect: refuse
+    reason: unknown_command
+
+  - name: a space key with a slash
+    args: [confluence, content, list, -s, jira.example.test, --space, "ENG/../x"]
+    expect: refuse
+    reason: bad_format
+
+  - name: limit above the gateway's bound
+    args: [jira, workitem, search, x, -s, jira.example.test, --limit, "1000"]
+    expect: refuse
+    reason: out_of_range
+
+  - name: bundled short flags
+    args: [jira, workitem, get, PROJ-1, -so, jira.example.test]
+    expect: refuse
+    reason: unknown_flag
+
+  # Secondary targets (D56): a Jira project or a Confluence space inside the
+  # site. Only a typed flag or argument names one; a query never does.
+  - name: an issue key names its project
+    args: [jira, workitem, get, ABC-42, -s, jira.example.test]
+    expect: accept
+    target: { kind: site, value: jira.example.test }
+    secondary_target: { kind: project, value: ABC }
+    backend_args: [jira, workitem, get, ABC-42, --site, jira.example.test]
+
+  - name: a project key with digits and an underscore
+    args: [jira, workitem, get, A1_B-7, -s, jira.example.test]
+    expect: accept
+    secondary_target: { kind: project, value: A1_B }
+    backend_args: [jira, workitem, get, A1_B-7, --site, jira.example.test]
+
+  - name: an issue number names no project
+    args: [jira, workitem, get, "10042", -s, jira.example.test]
+    expect: accept
+    secondary_target: { kind: project }
+    backend_args: [jira, workitem, get, "10042", --site, jira.example.test]
+
+  - name: an issue key in lower case is not a key
+    args: [jira, workitem, get, abc-42, -s, jira.example.test]
+    expect: refuse
+    reason: bad_format
+
+  - name: an issue key with two dashes is not a key
+    args: [jira, workitem, get, ABC-DEF-1, -s, jira.example.test]
+    expect: refuse
+    reason: bad_format
+
+  - name: an issue key with a site in it is not a key
+    args: [jira, workitem, get, "other.example.test/ABC-1", -s, jira.example.test]
+    expect: refuse
+    reason: bad_format
+
+  - name: an issue key with a zero number is not a key
+    args: [jira, workitem, get, ABC-0, -s, jira.example.test]
+    expect: refuse
+    reason: bad_format
+
+  - name: a project flag is not in twg's grammar
+    args: [jira, workitem, get, ABC-1, -s, jira.example.test, --project, XYZ]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: a JQL query names no project, whatever it says
+    args: [jira, workitem, query, "project = SECRET", -s, jira.example.test]
+    expect: accept
+    secondary_target: { kind: project }
+    backend_args: [jira, workitem, query, "project = SECRET", --site, jira.example.test]
+
+  - name: a space flag names the space
+    args: [confluence, content, list, -s, jira.example.test, --space, ENG]
+    expect: accept
+    target: { kind: site, value: jira.example.test }
+    secondary_target: { kind: space, value: ENG }
+    backend_args: [confluence, content, list, --site, jira.example.test, --space, ENG]
+
+  - name: a personal space key
+    args: [confluence, content, list, -s, jira.example.test, --space, "~alex"]
+    expect: accept
+    secondary_target: { kind: space, value: "~alex" }
+    backend_args: [confluence, content, list, --site, jira.example.test, --space, "~alex"]
+
+  - name: content list needs a space
+    args: [confluence, content, list, -s, jira.example.test]
+    expect: refuse
+    reason: target_missing
+
+  - name: a space given twice
+    args: [confluence, content, list, -s, jira.example.test, --space, ENG, --space, OPS]
+    expect: refuse
+    reason: repeated_flag
+
+  - name: a space given as a URL
+    args: [confluence, content, list, -s, jira.example.test, --space, "https://other.example.test/wiki/spaces/ENG"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a space given as an ARI
+    args: [confluence, content, list, -s, jira.example.test, --space, "ari:cloud:confluence:00000000-0000-0000-0000-000000000000:space/1"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a space with a space character
+    args: [confluence, content, list, -s, jira.example.test, --space, "ENG OPS"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a CQL query names no space, whatever it says
+    args: [confluence, search, query, "space = SECRET", -s, jira.example.test]
+    expect: accept
+    secondary_target: { kind: space }
+    backend_args: [confluence, search, query, "space = SECRET", --site, jira.example.test]
+
+  - name: content by id names no space
+    args: [confluence, content, get, "98765", -s, jira.example.test]
+    expect: accept
+    secondary_target: { kind: space }
+    backend_args: [confluence, content, get, "98765", --site, jira.example.test]
+
+  - name: a reference space for a title lookup is not in the grammar
+    args: [confluence, content, get, "98765", -s, jira.example.test, --reference-space, ENG]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: an all-digit space passes the grammar; only a "*" entry can let it through
+    args: [confluence, content, list, -s, jira.example.test, --space, "12345"]
+    expect: accept
+    secondary_target: { kind: space, value: "12345" }
+    backend_args: [confluence, content, list, --site, jira.example.test, --space, "12345"]
+
+  # In docker mode the token comes from the connection's credential reference;
+  # signing in or reading the login is not in the grammar.
+  - name: signing in is not in the grammar
+    args: [login]
+    expect: refuse
+    reason: unknown_command
+
+  - name: auth commands are not in the grammar
+    args: [auth, status]
+    expect: refuse
+    reason: unknown_command
+
+  # D95: an invisible bidirectional formatting character is refused in any
+  # value, a free-form query or text included.
+  - name: a right-to-left override in a JQL query
+    args: [jira, workitem, query, "project = PROJ AND summary ~ 'a\u202Eb'", --site, jira.example.test]
+    expect: refuse
+    reason: bad_format
+  - name: a directional isolate in a text search
+    args: [jira, workitem, search, "login\u2066 fails", --site, jira.example.test]
+    expect: refuse
+    reason: bad_format
+  - name: a right-to-left mark in a site
+    args: [jira, workitem, get, PROJ-1, --site, "jira.example.test\u200F"]
+    expect: refuse
+    reason: bad_format

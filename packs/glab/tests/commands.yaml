@@ -1,0 +1,2589 @@
+# Sample commands for the glab pack and what the gateway must do with each.
+# `args` is what the agent typed after `tg glab`. `hints` is what the client sent.
+# `expect: accept` cases also state the target and the argument list the backend
+# must receive, which is rebuilt from the parsed form, never passed through.
+schema: tg-pack-tests/v0
+pack: glab
+grammar: grammar/1.x.yaml
+
+cases:
+  - name: list with long flags
+    args: [mr, list, --repo, group/project, --output, json]
+    expect: accept
+    command: mr list
+    target: { kind: repository, value: group/project }
+    backend_args: [mr, list, --repo, group/project, --output, json]
+
+  - name: short flags are normalised to long ones
+    args: [mr, list, -R, group/project, -F, json, -P, "50"]
+    expect: accept
+    command: mr list
+    target: { kind: repository, value: group/project }
+    backend_args: [mr, list, --repo, group/project, --output, json, --per-page, "50"]
+
+  - name: flag=value form
+    args: [mr, list, --repo=group/project]
+    expect: accept
+    target: { kind: repository, value: group/project }
+    backend_args: [mr, list, --repo, group/project]
+
+  - name: target taken from the git remote hint
+    args: [mr, list]
+    hints: { git_remote: group/project }
+    expect: accept
+    target: { kind: repository, value: group/project }
+    backend_args: [mr, list, --repo, group/project]
+
+  - name: no target and no hint
+    args: [mr, list]
+    expect: refuse
+    reason: target_missing
+
+  - name: unknown flag
+    args: [mr, list, --repo, group/project, --hostname, other.example]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: command not in the grammar
+    args: [mr, merge, "12", --repo, group/project]
+    expect: refuse
+    reason: unknown_command
+
+  - name: repository given as a URL
+    args: [mr, list, --repo, "https://other.example/group/project"]
+    expect: refuse
+    reason: bad_format
+
+  - name: path traversal in a repository name
+    args: [mr, list, --repo, "../other/project"]
+    expect: refuse
+    reason: bad_format
+
+  - name: per-page above the limit
+    args: [mr, list, --repo, group/project, --per-page, "5000"]
+    expect: refuse
+    reason: out_of_range
+
+  - name: value that looks like a flag
+    args: [mr, list, --repo, group/project, --search, "--web"]
+    expect: accept
+    backend_args: [mr, list, --repo, group/project, --search=--web]
+
+  - name: double dash does not open a way past the grammar
+    args: [mr, list, --repo, group/project, --, --web]
+    expect: refuse
+    reason: unexpected_argument
+
+  - name: browser flag is forbidden
+    args: [mr, view, "12", --repo, group/project, --web]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: view uses the branch hint when no id is given
+    args: [mr, view]
+    hints: { git_remote: group/project, git_branch: feature/x }
+    expect: accept
+    target: { kind: repository, value: group/project }
+    backend_args: [mr, view, feature/x, --repo, group/project]
+
+  # mr view's argument (format mr-ref). glab v1.115.0 reads it first as a
+  # merge request URL, with or without a scheme, and the URL's project and
+  # host replace --repo; so only an iid or a branch name is accepted, typed
+  # or from the branch hint.
+  - name: mr view by iid
+    args: [mr, view, "42", --repo, group/project]
+    expect: accept
+    command: mr view
+    target: { kind: repository, value: group/project }
+    backend_args: [mr, view, "42", --repo, group/project]
+  - name: mr view by iid with glab's bang
+    args: [mr, view, "!42", --repo, group/project]
+    expect: accept
+    backend_args: [mr, view, "!42", --repo, group/project]
+  - name: mr view by branch
+    args: [mr, view, feature/x, --repo, group/project]
+    expect: accept
+    backend_args: [mr, view, feature/x, --repo, group/project]
+  - name: mr view by a branch with dots after its first segment
+    args: [mr, view, release/1.2, --repo, group/project]
+    expect: accept
+    backend_args: [mr, view, release/1.2, --repo, group/project]
+  - name: mr view by a one-segment branch with dots
+    args: [mr, view, release-1.2, --repo, group/project]
+    expect: accept
+    backend_args: [mr, view, release-1.2, --repo, group/project]
+  - name: mr view by the largest iid
+    args: [mr, view, "9999999999", --repo, group/project]
+    expect: accept
+    backend_args: [mr, view, "9999999999", --repo, group/project]
+  - name: mr view with an iid from the branch hint
+    args: [mr, view, --repo, group/project]
+    hints: { git_branch: "!42" }
+    expect: accept
+    backend_args: [mr, view, "!42", --repo, group/project]
+  - name: mr view with a merge request URL in another project
+    args: [mr, view, "https://gitlab.example.test/o/p/-/merge_requests/1", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a merge request URL on another host, http
+    args: [mr, view, "http://other.example.test/o/p/merge_requests/1", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a scheme-less URL on another host
+    args: [mr, view, "//other.example.test/a/b/-/merge_requests/1", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a URL path
+    args: [mr, view, "/o/p/-/merge_requests/1", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a host and a path and no scheme
+    args: [mr, view, "gitlab.example.test/o/p/-/merge_requests/1", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a host and a path without the dash segment
+    args: [mr, view, "gitlab.example.test/o/p/merge_requests/1", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a host and a port
+    args: [mr, view, "gitlab.example.test:8443/o/p/-/merge_requests/1", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a fork owner and a branch
+    args: [mr, view, "o:branch", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a user name in the value
+    args: [mr, view, "user@feature", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a space in the value
+    args: [mr, view, "feature x", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with iid 0
+    args: [mr, view, "!0", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with iid 0 without the bang
+    args: [mr, view, "0", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with an 11-digit iid
+    args: [mr, view, "12345678901", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with an iid with a leading zero
+    args: [mr, view, "042", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a signed iid, which glab reads as a number
+    args: [mr, view, "+5", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a bang and a signed iid
+    args: [mr, view, "!+5", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a bang and a branch
+    args: [mr, view, "!feature", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with an invisible format character
+    args: [mr, view, "feature\u200B/x", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a merge request URL from the branch hint
+    args: [mr, view, --repo, group/project]
+    hints: { git_branch: "https://gitlab.example.test/o/p/-/merge_requests/1" }
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a scheme-less URL from the branch hint
+    args: [mr, view, --repo, group/project]
+    hints: { git_branch: "//other.example.test/a/b/-/merge_requests/1" }
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a URL path from the branch hint
+    args: [mr, view, --repo, group/project]
+    hints: { git_branch: "/o/p/-/merge_requests/1" }
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a host and a path from the branch hint
+    args: [mr, view, --repo, group/project]
+    hints: { git_branch: "gitlab.example.test/o/p/-/merge_requests/1" }
+    expect: refuse
+    reason: bad_format
+  - name: mr view with a fork owner from the branch hint
+    args: [mr, view, --repo, group/project]
+    hints: { git_branch: "o:branch" }
+    expect: refuse
+    reason: bad_format
+  - name: mr view with iid 0 from the branch hint
+    args: [mr, view, --repo, group/project]
+    hints: { git_branch: "!0" }
+    expect: refuse
+    reason: bad_format
+  - name: mr view with an 11-digit iid from the branch hint
+    args: [mr, view, --repo, group/project]
+    hints: { git_branch: "12345678901" }
+    expect: refuse
+    reason: bad_format
+  - name: mr view with an invisible format character from the branch hint
+    args: [mr, view, --repo, group/project]
+    hints: { git_branch: "feature\u200B/x" }
+    expect: refuse
+    reason: bad_format
+
+  - name: long-running flag is forbidden
+    args: [ci, status, --repo, group/project, --live]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: repo view takes its target from the argument
+    args: [repo, view, group/project]
+    expect: accept
+    target: { kind: repository, value: group/project }
+    backend_args: [repo, view, group/project]
+
+  - name: wait flag is forbidden
+    args: [ci, status, --repo, group/project, --wait]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: browser flag is forbidden on repo view
+    args: [repo, view, group/project, --web]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: a forbidden flag is refused even when set to false
+    args: [mr, view, "12", --repo, group/project, --web=false]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: hostile git remote hint
+    args: [mr, list]
+    hints: { git_remote: "../../other/project" }
+    expect: refuse
+    reason: bad_format
+
+  - name: hint that looks like a flag
+    args: [mr, view, --repo, group/project]
+    hints: { git_branch: "--web" }
+    expect: refuse
+    reason: bad_format
+
+  - name: two targets in one command
+    args: [mr, list, --repo, group/project, --group, other]
+    expect: refuse
+    reason: unexpected_argument
+
+  - name: attached short value
+    args: [mr, list, -Rgroup/project]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: no branch hint and no id
+    args: [mr, view, --repo, group/project]
+    expect: refuse
+    reason: missing_argument
+
+  - name: same flag given twice when it is not repeatable
+    args: [mr, list, --repo, group/project, --repo, group/other]
+    expect: refuse
+    reason: repeated_flag
+
+  # glab api reaches any path on the server, so a target inside it could not
+  # be checked against a whitelist. The grammar has no api command: every form
+  # of it is refused before policy is looked at (threat A4).
+  - name: glab api with a project path
+    args: [api, "projects/other%2Fproject/merge_requests"]
+    expect: refuse
+    reason: unknown_command
+
+  - name: glab api with a method and a host
+    args: [api, --method, GET, --hostname, gitlab.example.test, projects]
+    expect: refuse
+    reason: unknown_command
+
+  - name: glab api graphql
+    args: [api, graphql, -f, "query={ projects { nodes { fullPath } } }"]
+    expect: refuse
+    reason: unknown_command
+
+  - name: an encoded separator in the target
+    args: [mr, list, --repo, "group%2Fproject"]
+    expect: refuse
+    reason: bad_format
+
+  # Edge cases checked against spf13/pflag, the parser glab uses (D57;
+  # internal/grammar/pflag_diff_test.go runs every accepted case through it).
+  - name: end of options, then the id
+    args: [mr, view, --repo, group/project, --, "12"]
+    expect: accept
+    command: mr view
+    backend_args: [mr, view, "12", --repo, group/project]
+
+  - name: a positional after the end of options that looks like a flag
+    args: [mr, view, --repo, group/project, --, --web]
+    expect: refuse
+    reason: bad_format
+
+  - name: a negative number below the minimum
+    args: [mr, list, --repo, group/project, --per-page, "-1"]
+    expect: refuse
+    reason: out_of_range
+
+  - name: a negative number below the minimum, with =
+    args: [mr, list, --repo, group/project, --per-page=-1]
+    expect: refuse
+    reason: out_of_range
+
+  - name: a non-repeatable value flag given twice
+    args: [mr, list, --repo, group/project, --per-page, "5", --per-page, "6"]
+    expect: refuse
+    reason: repeated_flag
+
+  - name: a bool flag given twice
+    args: [mr, list, --repo, group/project, --all, --all]
+    expect: refuse
+    reason: repeated_flag
+
+  - name: an empty value after =
+    args: [mr, list, --repo, group/project, --search=]
+    expect: refuse
+    reason: bad_format
+
+  - name: an empty target after =
+    args: [mr, list, --repo=]
+    expect: refuse
+    reason: bad_format
+
+  - name: a value that is the end-of-options marker
+    args: [mr, list, --repo, group/project, --search, --]
+    expect: accept
+    backend_args: [mr, list, --repo, group/project, --search=--]
+
+  - name: a value that starts with a dash is passed with =
+    args: [mr, list, --repo, group/project, --author, -x]
+    expect: accept
+    backend_args: [mr, list, --repo, group/project, --author=-x]
+
+  # The gateway writes glab's telemetry setting into a docker-mode
+  # connection's config folder; a caller can never change glab's config.
+  - name: changing glab's config is not in the grammar
+    args: [config, set, telemetry, "true"]
+    expect: refuse
+    reason: unknown_command
+
+  - name: signing in is not in the grammar
+    args: [auth, login, --hostname, gitlab.example.test, --stdin]
+    expect: refuse
+    reason: unknown_command
+
+  # D137: repo list, ci list, ci get and ci trace.
+  # repo list: one group's projects only.
+  - name: repo list in a group, long flags
+    args: [repo, list, --group, group, --include-subgroups, --order, name, --sort, asc, --output, json, --per-page, "50", --page, "2"]
+    expect: accept
+    command: repo list
+    target: { kind: group, value: group }
+    backend_args: [repo, list, --group, group, --output, json, --page, "2", --per-page, "50", --include-subgroups, --order, name, --sort, asc]
+
+  - name: repo list in a subgroup, short flags
+    args: [repo, list, -g, group/sub, -G, --member, --starred, -o, path, -s, desc, -F, json, --jq, ".[].path_with_namespace"]
+    expect: accept
+    command: repo list
+    target: { kind: group, value: group/sub }
+    backend_args: [repo, list, --group, group/sub, --output, json, --jq, ".[].path_with_namespace", --include-subgroups, --member, --order, path, --sort, desc, --starred]
+
+  - name: repo list with no group
+    args: [repo, list]
+    expect: refuse
+    reason: target_missing
+
+  - name: repo list takes no group from the git remote
+    args: [repo, list]
+    hints: { git_remote: group/project }
+    expect: refuse
+    reason: target_missing
+
+  - name: repo list over the whole instance
+    args: [repo, list, --group, group, --all]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: repo list over the whole instance, short flag
+    args: [repo, list, --group, group, -a]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: repo list of a user's projects
+    args: [repo, list, --group, group, --user, x]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: repo list of a user's projects with no group
+    args: [repo, list, -u, x]
+    expect: refuse
+    reason: forbidden_flag
+
+  # The rebuilt list would drop --archived=false and so list archived
+  # projects the caller asked to leave out; the flag is refused in any form.
+  - name: repo list leaving archived projects out would widen silently
+    args: [repo, list, --group, group, --archived=false]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: repo list of archived projects only
+    args: [repo, list, --group, group, --archived]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: repo list of the caller's own projects is not in the grammar
+    args: [repo, list, --group, group, --mine]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: repo list with an order glab does not have
+    args: [repo, list, --group, group, --order, "name;drop"]
+    expect: refuse
+    reason: bad_format
+
+  - name: repo list with a traversal in the group
+    args: [repo, list, --group, "group/../other"]
+    expect: refuse
+    reason: bad_format
+
+  - name: repo list with an encoded separator in the group
+    args: [repo, list, --group, "group%2Fsub"]
+    expect: refuse
+    reason: bad_format
+
+  - name: repo list with a group given as a URL
+    args: [repo, list, --group, "https://other.example/group"]
+    expect: refuse
+    reason: bad_format
+
+  - name: repo list with a group that starts with a dash
+    args: [repo, list, --group, "-G"]
+    expect: refuse
+    reason: bad_format
+
+  # ci list: a project's pipelines.
+  - name: ci list with long flags
+    args: [ci, list, --repo, group/project, --status, failed, --ref, main, --output, json]
+    expect: accept
+    command: ci list
+    target: { kind: repository, value: group/project }
+    backend_args: [ci, list, --repo, group/project, --output, json, --ref, main, --status, failed]
+
+  - name: ci list with short flags
+    args: [ci, list, -R, group/project, -s, success, -r, main, -n, build, -o, updated_at, --sort, asc, -u, dev.user, -y, -p, "3", -P, "20"]
+    expect: accept
+    command: ci list
+    target: { kind: repository, value: group/project }
+    backend_args: [ci, list, --repo, group/project, --page, "3", --per-page, "20", --name, build, --order, updated_at, --ref, main, --sort, asc, --status, success, --username, dev.user, --yaml-errors]
+
+  - name: ci list by scope, sha and source
+    args: [ci, list, --repo, group/project, --scope, finished, --sha, 0123abcd, --source, merge_request_event, --jq, ".[].id"]
+    expect: accept
+    backend_args: [ci, list, --repo, group/project, --jq, ".[].id", --scope, finished, --sha, 0123abcd, --source, merge_request_event]
+
+  - name: ci list takes its target from the git remote hint
+    args: [ci, list]
+    hints: { git_remote: group/project }
+    expect: accept
+    target: { kind: repository, value: group/project }
+    backend_args: [ci, list, --repo, group/project]
+
+  - name: ci list with no target
+    args: [ci, list]
+    expect: refuse
+    reason: target_missing
+
+  - name: ci list with a status glab does not have
+    args: [ci, list, --repo, group/project, --status, everything]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci list with a sha over its bound
+    args: [ci, list, --repo, group/project, --sha, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0"]
+    expect: refuse
+    reason: out_of_range
+
+  # D156: glab parses these only as 2006-01-02T15:04:05Z (format
+  # utc-timestamp).
+  - name: ci list updated after a moment, long
+    args: [ci, list, --repo, group/project, --updated-after, "2026-12-01T08:00:00Z"]
+    expect: accept
+    command: ci list
+    target: { kind: repository, value: group/project }
+    backend_args: [ci, list, --repo, group/project, --updated-after, "2026-12-01T08:00:00Z"]
+
+  - name: ci list updated before a moment, short
+    args: [ci, list, --repo, group/project, -b, "2026-12-01T08:00:00Z"]
+    expect: accept
+    backend_args: [ci, list, --repo, group/project, --updated-before, "2026-12-01T08:00:00Z"]
+
+  - name: ci list updated after and before, short and joined
+    args: [ci, list, -R, group/project, -a, "2026-01-31T23:59:59Z", "--updated-before=2026-02-28T00:00:00Z"]
+    expect: accept
+    backend_args: [ci, list, --repo, group/project, --updated-after, "2026-01-31T23:59:59Z", --updated-before, "2026-02-28T00:00:00Z"]
+
+  - name: ci list updated after a bare date
+    args: [ci, list, --repo, group/project, --updated-after, "2026-12-01"]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci list updated after a moment with an offset
+    args: [ci, list, --repo, group/project, --updated-after, "2026-12-01T08:00:00-05:00"]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci list updated after a moment with a fraction of a second
+    args: [ci, list, --repo, group/project, -a, "2026-12-01T08:00:00.5Z"]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci list updated after a moment in lower case
+    args: [ci, list, --repo, group/project, -a, "2026-12-01t08:00:00z"]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci list updated before a day that does not exist
+    args: [ci, list, --repo, group/project, -b, "2026-02-30T08:00:00Z"]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci list updated before hour 24
+    args: [ci, list, --repo, group/project, --updated-before=2026-02-01T24:00:00Z]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci list updated before a moment with a space
+    args: [ci, list, --repo, group/project, -b, "2026-02-01 08:00:00Z"]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci list updated after a moment that is a flag
+    args: [ci, list, --repo, group/project, --updated-after=--web]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci list on a repository given as a URL
+    args: [ci, list, --repo, "https://other.example/group/project"]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci list with a traversal in the repository
+    args: [ci, list, --repo, "group/../project"]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci list with an encoded separator in the repository
+    args: [ci, list, --repo, "group%2Fproject"]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci list with a repository that starts with a dash
+    args: [ci, list, --repo, "-group/project"]
+    expect: refuse
+    reason: bad_format
+
+  # ci get: one pipeline and its jobs; never its variables.
+  - name: ci get takes the repository and branch from the hints
+    args: [ci, get]
+    hints: { git_remote: group/project, git_branch: main }
+    expect: accept
+    command: ci get
+    target: { kind: repository, value: group/project }
+    backend_args: [ci, get, --repo, group/project, --branch, main]
+
+  - name: ci get a pipeline by id with short flags
+    args: [ci, get, -R, group/project, -b, feature/x, -p, "12345", -s, failed, -d, -F, json]
+    expect: accept
+    command: ci get
+    target: { kind: repository, value: group/project }
+    backend_args: [ci, get, --repo, group/project, --output, json, --branch, feature/x, --pipeline-id, "12345", --status, failed, --with-job-details]
+
+  - name: ci get with no branch and no branch hint
+    args: [ci, get, --repo, group/project]
+    expect: refuse
+    reason: missing_argument
+
+  - name: ci get with the pipeline's variables
+    args: [ci, get, --repo, group/project, --branch, main, --with-variables]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: ci get with the pipeline's variables set to false
+    args: [ci, get, --repo, group/project, --branch, main, --with-variables=false]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: ci get by merge request is not in the grammar
+    args: [ci, get, --repo, group/project, --merge-request, "42"]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: ci get with a pipeline id that is not a number
+    args: [ci, get, --repo, group/project, --branch, main, --pipeline-id, latest]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci get with a pipeline id of zero
+    args: [ci, get, --repo, group/project, --branch, main, --pipeline-id, "0"]
+    expect: refuse
+    reason: out_of_range
+
+  - name: ci get with a branch hint that looks like a flag
+    args: [ci, get, --repo, group/project]
+    hints: { git_branch: "--with-variables" }
+    expect: accept
+    backend_args: [ci, get, --repo, group/project, --branch=--with-variables]
+
+  # ci trace: one job's log, by its id only.
+  - name: ci trace a job by id
+    args: [ci, trace, "224356863", --repo, group/project]
+    expect: accept
+    command: ci trace
+    target: { kind: repository, value: group/project }
+    backend_args: [ci, trace, "224356863", --repo, group/project]
+
+  - name: ci trace with short flags and the git remote hint
+    args: [ci, trace, "42", -b, main, -p, "7"]
+    hints: { git_remote: group/project }
+    expect: accept
+    command: ci trace
+    target: { kind: repository, value: group/project }
+    backend_args: [ci, trace, "42", --repo, group/project, --branch, main, --pipeline-id, "7"]
+
+  - name: ci trace with no job id
+    args: [ci, trace, --repo, group/project]
+    expect: refuse
+    reason: missing_argument
+
+  - name: ci trace with a job name
+    args: [ci, trace, lint, --repo, group/project]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci trace with a job id that is not a whole number
+    args: [ci, trace, "12abc", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci trace with a job id of zero
+    args: [ci, trace, "0", --repo, group/project]
+    expect: refuse
+    reason: out_of_range
+
+  - name: ci trace with a negative job id after the end of options
+    args: [ci, trace, --repo, group/project, --, "-5"]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci trace with two job ids
+    args: [ci, trace, "1", "2", --repo, group/project]
+    expect: refuse
+    reason: unexpected_argument
+
+  - name: ci trace on a repository given as a URL
+    args: [ci, trace, "42", --repo, "https://other.example/group/project"]
+    expect: refuse
+    reason: bad_format
+
+  - name: ci trace with an encoded separator in the repository
+    args: [ci, trace, "42", --repo, "group%2Fproject"]
+    expect: refuse
+    reason: bad_format
+
+  # D95 on the new commands.
+  - name: a right-to-left override in a ci list ref
+    args: [ci, list, --repo, group/project, --ref, "main\u202Ex"]
+    expect: refuse
+    reason: bad_format
+  - name: a right-to-left mark in a repo list group
+    args: [repo, list, --group, "gro\u200Fup"]
+    expect: refuse
+    reason: bad_format
+  - name: a directional isolate in a ci trace job id
+    args: [ci, trace, "42\u2066", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a left-to-right mark in a ci get branch hint
+    args: [ci, get, --repo, group/project]
+    hints: { git_branch: "ma\u200Ein" }
+    expect: refuse
+    reason: bad_format
+
+  # D95: an invisible bidirectional formatting character is refused in any
+  # value, free-form ones included; right-to-left letters are accepted.
+  - name: a right-to-left override in a search
+    args: [mr, list, --repo, group/project, --search, "fix \u202Enil"]
+    expect: refuse
+    reason: bad_format
+  - name: a directional isolate in a joined search
+    args: [mr, list, --repo, group/project, "--search=fix\u2066 nil"]
+    expect: refuse
+    reason: bad_format
+  - name: a right-to-left mark in a positional
+    args: [mr, view, "12\u200F", --repo, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a left-to-right mark in a hint
+    args: [mr, list]
+    hints: {git_remote: "group/pro\u200Eject"}
+    expect: refuse
+    reason: bad_format
+  - name: right-to-left letters in a search
+    args: [mr, list, --repo, group/project, --search, "\u05E9\u05DC\u05D5\u05DD"]
+    expect: accept
+    backend_args: [mr, list, --repo, group/project, --search, "\u05E9\u05DC\u05D5\u05DD"]
+
+  # D138: repo tree, repo file and repo search-code run one fixed glab api
+  # GET endpoint each (docs/pack-format.md section 14). The rebuilt list is
+  # api --method GET <endpoint>; each value is percent-encoded once.
+  - name: repo tree with long flags
+    args: [repo, tree, src/lib, --repo, group/project, --ref, main, --recursive, --per-page, "100", --page, "2"]
+    expect: accept
+    command: repo tree
+    target: { kind: repository, value: group/project }
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/tree?ref=main&path=src%2Flib&recursive=true&page=2&per_page=100"]
+
+  - name: repo tree with short flags
+    args: [repo, tree, -R, group/project, -r, feature/x, -P, "50", -p, "3"]
+    expect: accept
+    command: repo tree
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/tree?ref=feature%2Fx&page=3&per_page=50"]
+
+  - name: repo tree takes its target from the git remote hint
+    args: [repo, tree]
+    hints: { git_remote: group/sub/project }
+    expect: accept
+    command: repo tree
+    target: { kind: repository, value: group/sub/project }
+    backend_args: [api, --method, GET, "projects/group%2Fsub%2Fproject/repository/tree"]
+
+  - name: repo tree with recursive set to false leaves it out
+    args: [repo, tree, --repo=group/project, --recursive=false]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/tree"]
+
+  - name: repo tree with a commit as the ref and a folder after the end of options
+    args: [repo, tree, --repo, group/project, --ref, 0123456789abcdef0123456789abcdef01234567, --, docs]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/tree?ref=0123456789abcdef0123456789abcdef01234567&path=docs"]
+
+  - name: repo file at a tag
+    args: [repo, file, src/main.go, --repo, group/project, --ref, v1.2.3]
+    expect: accept
+    command: repo file
+    target: { kind: repository, value: group/project }
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/files/src%2Fmain.go/raw?ref=v1.2.3"]
+
+  - name: repo file with a space and another script in its path
+    args: [repo, file, "docs/read me/\u00FCber.md", -R, group/project]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/files/docs%2Fread%20me%2F%C3%BCber.md/raw"]
+
+  - name: repo file from the git remote hint, with a plus in the ref
+    args: [repo, file, README.md, -r, release/1.0+build]
+    hints: { git_remote: group/project }
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/files/README.md/raw?ref=release%2F1.0%2Bbuild"]
+
+  - name: repo search-code with long flags
+    args: [repo, search-code, --repo, group/project, --search, "func main", --ref, main, --page, "2", --per-page, "20"]
+    expect: accept
+    command: repo search-code
+    target: { kind: repository, value: group/project }
+    backend_args: [api, --method, GET, "projects/group%2Fproject/search?scope=blobs&search=func%20main&ref=main&page=2&per_page=20"]
+
+  - name: repo search-code with short flags and the git remote hint
+    args: [repo, search-code, -s, needle, -r, main, -p, "1", -P, "5"]
+    hints: { git_remote: group/project }
+    expect: accept
+    command: repo search-code
+    backend_args: [api, --method, GET, "projects/group%2Fproject/search?scope=blobs&search=needle&ref=main&page=1&per_page=5"]
+
+  - name: repo search-code with GitLab's own filter in the text
+    args: [repo, search-code, -R, group/project, -s, "token filename:*.yml"]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/search?scope=blobs&search=token%20filename%3A%2A.yml"]
+
+  # A search text is one encoded parameter value: what glab api or GitLab
+  # would read as a placeholder, a URL, a separator, a parameter or a flag
+  # stays inside it.
+  - name: repo search-code text with a placeholder, a query, a fragment and an encoded dot
+    args: [repo, search-code, -R, group/project, -s, ":fullpath ?x=1&y#z/../%2e"]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/search?scope=blobs&search=%3Afullpath%20%3Fx%3D1%26y%23z%2F..%2F%252e"]
+
+  - name: repo search-code text that is a URL never makes the endpoint one
+    args: [repo, search-code, -R, group/project, -s, "https://other.example/x"]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/search?scope=blobs&search=https%3A%2F%2Fother.example%2Fx"]
+
+  - name: repo search-code text that is a glab api flag stays a value
+    args: [repo, search-code, -R, group/project, --search, "--method=POST"]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/search?scope=blobs&search=--method%3DPOST"]
+
+  - name: repo search-code text that is a header flag stays a value
+    args: [repo, search-code, -R, group/project, --search=-H]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/search?scope=blobs&search=-H"]
+
+  # No glab api flag is a flag of a templated command.
+  - name: repo tree with -X
+    args: [repo, tree, -R, group/project, -X, POST]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo tree with --method
+    args: [repo, tree, -R, group/project, --method, GET]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo tree with --method joined
+    args: [repo, tree, -R, group/project, --method=DELETE]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo tree with --paginate
+    args: [repo, tree, -R, group/project, --paginate]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo file with -f
+    args: [repo, file, README.md, -R, group/project, -f, "ref=other"]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo file with -F
+    args: [repo, file, README.md, -R, group/project, -F, "content=@secret.txt"]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo file with --field
+    args: [repo, file, README.md, -R, group/project, --field, "ref=other"]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo file with --raw-field
+    args: [repo, file, README.md, -R, group/project, --raw-field, "ref=other"]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo file with --input
+    args: [repo, file, README.md, -R, group/project, --input, body.json]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo search-code with -H
+    args: [repo, search-code, -R, group/project, -s, x, -H, "PRIVATE-TOKEN: other"]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo search-code with --header
+    args: [repo, search-code, -R, group/project, -s, x, --header, "X: y"]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo search-code with --hostname
+    args: [repo, search-code, -R, group/project, -s, x, --hostname, other.example]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo search-code with -i
+    args: [repo, search-code, -R, group/project, -s, x, -i]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo search-code with --include
+    args: [repo, search-code, -R, group/project, -s, x, --include]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo search-code with --output
+    args: [repo, search-code, -R, group/project, -s, x, --output, ndjson]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo tree with --form
+    args: [repo, tree, -R, group/project, --form, "file=@x"]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo tree with --silent
+    args: [repo, tree, -R, group/project, --silent]
+    expect: refuse
+    reason: unknown_flag
+  - name: an api flag after the end of options is a second path
+    args: [repo, tree, -R, group/project, --, docs, --method]
+    expect: refuse
+    reason: unexpected_argument
+
+  # glab api itself is still not a command, whatever follows it.
+  - name: raw glab api on a templated endpoint
+    args: [api, --method, GET, "projects/group%2Fproject/repository/tree"]
+    expect: refuse
+    reason: unknown_command
+  - name: raw glab api with a placeholder
+    args: [api, "projects/:fullpath/repository/files/README.md/raw"]
+    expect: refuse
+    reason: unknown_command
+  - name: the template's words typed by the caller
+    args: [repo, tree, api, --method, GET]
+    expect: refuse
+    reason: unknown_flag
+
+  # Hostile refs (format git-ref).
+  - name: a ref that is a parent step
+    args: [repo, tree, -R, group/project, --ref, ".."]
+    expect: refuse
+    reason: bad_format
+  - name: a ref with a parent step inside
+    args: [repo, file, README.md, -R, group/project, --ref, "a/../b"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref with an encoded parent step
+    args: [repo, file, README.md, -R, group/project, --ref, "%2e%2e"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref with an encoded separator
+    args: [repo, file, README.md, -R, group/project, --ref, "main%2Fx"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref with a query
+    args: [repo, file, README.md, -R, group/project, --ref, "main?ref=other"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref with a fragment
+    args: [repo, file, README.md, -R, group/project, --ref, "main#x"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref with a second parameter
+    args: [repo, tree, -R, group/project, --ref, "main&recursive=true"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref that is glab's branch placeholder
+    args: [repo, tree, -R, group/project, --ref, ":branch"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref that is glab's fullpath placeholder
+    args: [repo, file, README.md, -R, group/project, --ref, ":fullpath"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref that starts with a dash
+    args: [repo, file, README.md, -R, group/project, --ref, "-main"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref that starts with a slash
+    args: [repo, file, README.md, -R, group/project, --ref, "/main"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref with a backslash
+    args: [repo, search-code, -R, group/project, -s, x, --ref, 'feature\x']
+    expect: refuse
+    reason: bad_format
+  - name: a ref that is a URL
+    args: [repo, tree, -R, group/project, --ref, "https://other.example/x"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref ending in .lock
+    args: [repo, tree, -R, group/project, --ref, "main.lock"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref with a hidden component
+    args: [repo, tree, -R, group/project, --ref, "feature/.x"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref with a right-to-left override
+    args: [repo, tree, -R, group/project, --ref, "main\u202Ex"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref with a directional isolate
+    args: [repo, file, README.md, -R, group/project, --ref, "ma\u2066in"]
+    expect: refuse
+    reason: bad_format
+  - name: a ref of 256 characters
+    args: [repo, tree, -R, group/project, --ref, "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef"]
+    expect: refuse
+    reason: bad_format
+
+  # Hostile paths inside the repository (format repo-path).
+  - name: a path that is a parent step
+    args: [repo, file, "..", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a parent step inside
+    args: [repo, file, "a/../b", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with an encoded parent step
+    args: [repo, file, "%2e%2e/secret", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with an encoded separator
+    args: [repo, file, "a%2Fb", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a query
+    args: [repo, file, "README.md?ref=other", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a fragment
+    args: [repo, file, "README.md#x", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a second parameter
+    args: [repo, tree, "docs&recursive=true", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path that is glab's fullpath placeholder
+    args: [repo, file, ":fullpath", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path that is glab's id placeholder
+    args: [repo, tree, ":id", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path that starts with a slash
+    args: [repo, file, "/etc/passwd", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path that starts with a dash after the end of options
+    args: [repo, file, -R, group/project, --, "-x"]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a backslash
+    args: [repo, file, 'src\main.go', -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with an empty segment
+    args: [repo, file, "src//main.go", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a current-folder step
+    args: [repo, tree, "./src", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path that is a URL
+    args: [repo, file, "https://other.example/x", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a right-to-left mark
+    args: [repo, file, "READ\u200FME.md", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a left-to-right override
+    args: [repo, tree, "src\u202D", -R, group/project]
+    expect: refuse
+    reason: bad_format
+
+  # D138: format characters and look-alike slashes and dots in a
+  # path read as another path than the one they name.
+  - name: a path with a zero-width space
+    args: [repo, file, "src/ma\u200Bin.go", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a word joiner
+    args: [repo, file, "READ\u2060ME.md", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a byte order mark
+    args: [repo, tree, "\uFEFFdocs", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a soft hyphen
+    args: [repo, file, "con\u00ADfig.yml", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a division slash
+    args: [repo, file, "src\u2215main.go", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a fraction slash
+    args: [repo, file, "src\u2044main.go", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a full-width solidus
+    args: [repo, tree, "src\uFF0Flib", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a big solidus
+    args: [repo, file, "src\u29F8main.go", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with one dot leaders as a parent step
+    args: [repo, file, "\u2024\u2024/secret", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with a full-width full stop
+    args: [repo, file, "README\uFF0Emd", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path with an ideographic full stop
+    args: [repo, file, "README\u3002md", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: a path of 513 two-byte letters is over 1024 bytes
+    args: [repo, file, "üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü", -R, group/project]
+    expect: refuse
+    reason: bad_format
+
+  # The project: the whitelisted repository, in its format only.
+  - name: a templated command on a project outside the format
+    args: [repo, tree, -R, group]
+    expect: refuse
+    reason: bad_format
+  - name: a templated command on a project given as a URL
+    args: [repo, file, README.md, -R, "https://other.example/group/project"]
+    expect: refuse
+    reason: bad_format
+  - name: a templated command on an encoded project path
+    args: [repo, search-code, -R, "group%2Fproject", -s, x]
+    expect: refuse
+    reason: bad_format
+  - name: a templated command on a project that is glab's placeholder
+    args: [repo, tree, -R, ":fullpath"]
+    expect: refuse
+    reason: bad_format
+  - name: a templated command on a project id
+    args: [repo, tree, -R, "12345"]
+    expect: refuse
+    reason: bad_format
+  - name: a templated command on a hostile git remote hint
+    args: [repo, file, README.md]
+    hints: { git_remote: "group/../other" }
+    expect: refuse
+    reason: bad_format
+  - name: a templated command with no target
+    args: [repo, tree]
+    expect: refuse
+    reason: target_missing
+  - name: a templated command with two targets
+    args: [repo, tree, -R, group/project, -R, other/project]
+    expect: refuse
+    reason: repeated_flag
+
+  # Other bounds.
+  - name: repo file with no path
+    args: [repo, file, -R, group/project]
+    expect: refuse
+    reason: missing_argument
+  - name: repo tree with two paths
+    args: [repo, tree, docs, src, -R, group/project]
+    expect: refuse
+    reason: unexpected_argument
+  - name: repo search-code with no search text
+    args: [repo, search-code, -R, group/project]
+    expect: refuse
+    reason: missing_argument
+  - name: repo search-code with an empty search text
+    args: [repo, search-code, -R, group/project, --search=]
+    expect: refuse
+    reason: bad_format
+  - name: repo search-code with a search text of 201 characters
+    args: [repo, search-code, -R, group/project, -s, "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890"]
+    expect: refuse
+    reason: out_of_range
+  - name: repo search-code with a right-to-left override in the text
+    args: [repo, search-code, -R, group/project, -s, "fix \u202Enil"]
+    expect: refuse
+    reason: bad_format
+  - name: repo tree with more than 100 per page
+    args: [repo, tree, -R, group/project, --per-page, "101"]
+    expect: refuse
+    reason: out_of_range
+  - name: repo search-code with page zero
+    args: [repo, search-code, -R, group/project, -s, x, --page, "0"]
+    expect: refuse
+    reason: out_of_range
+  - name: repo file with its ref given twice
+    args: [repo, file, README.md, -R, group/project, --ref, main, --ref, other]
+    expect: refuse
+    reason: repeated_flag
+  - name: repo tree with recursive given a value
+    args: [repo, tree, -R, group/project, --recursive=yes]
+    expect: refuse
+    reason: bad_format
+
+  # mr create, the first write (D146 to D149, D151), from
+  # glab v1.115.0's mr_create.go. The rebuilt list always starts with the
+  # flags the gateway adds: --head, a copy of the checked --repo, and --yes.
+  # Whether it runs is the core's write class, not the grammar's.
+  - name: mr create with long flags
+    args: [mr, create, --repo, group/project, --title, Fix the parser, --description, One line., --source-branch, fix/parser, --target-branch, main, --label, bug, --milestone, Sprint 12, --assignee, jane.doe, --reviewer, j_smith-2, --draft]
+    expect: accept
+    command: mr create
+    target: { kind: repository, value: group/project }
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, Fix the parser, --description, One line., --source-branch, fix/parser, --target-branch, main, --label, bug, --milestone, Sprint 12, --assignee, jane.doe, --reviewer, j_smith-2, --draft]
+
+  - name: mr create with short flags
+    args: [mr, create, -R, group/sub/project, -t, T, -d, Text., -s, feature/x, -b, release/1.0, -l, needs review, -m, v1.0, -a, jane.doe]
+    expect: accept
+    command: mr create
+    target: { kind: repository, value: group/sub/project }
+    backend_args: [mr, create, --head, group/sub/project, --yes, --repo, group/sub/project, --title, T, --description, Text., --source-branch, feature/x, --target-branch, release/1.0, --label, needs review, --milestone, v1.0, --assignee, jane.doe]
+
+  - name: mr create with flag=value forms
+    args: [mr, create, --repo=group/project, --title=T, --description=Text., --source-branch=a, --target-branch=main, --label=bug, --milestone=v1.0, --assignee=jane.doe, --reviewer=joe, --draft=true]
+    expect: accept
+    command: mr create
+    target: { kind: repository, value: group/project }
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --description, Text., --source-branch, a, --target-branch, main, --label, bug, --milestone, v1.0, --assignee, jane.doe, --reviewer, joe, --draft]
+
+  - name: mr create with only what it needs
+    args: [mr, create, -R, group/project, -t, Fix the parser, -s, fix/parser]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, Fix the parser, --source-branch, fix/parser]
+
+  - name: mr create with labels, assignees and reviewers repeated, one value each
+    args: [mr, create, -R, group/project, -t, T, -s, a, -l, bug, -l, needs review, --label, über, -a, jane.doe, --assignee, joe, --reviewer, ann, --reviewer, bob]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --source-branch, a, --label, bug, --label, needs review, --label, über, --assignee, jane.doe, --assignee, joe, --reviewer, ann, --reviewer, bob]
+
+  - name: mr create with a description of several lines and a tab
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "First line.\n\n\t- an item\nSee a/b and https://example.test/x"]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --description, "First line.\n\n\t- an item\nSee a/b and https://example.test/x", --source-branch, a]
+
+  - name: mr create with CRLF in the description passes LF on
+    args: [mr, create, -R, group/project, -t, T, -s, a, --description, "First line.\r\nSecond line."]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --description, "First line.\nSecond line.", --source-branch, a]
+
+  - name: mr create with a description that starts with a dash is joined
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "- an item"]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, "--description=- an item", --source-branch, a]
+
+  - name: mr create with a dash after spaces is not the editor
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "  -"]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --description, "  -", --source-branch, a]
+
+  - name: mr create with a slash inside a line
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "Moves a/b to c/d. /merge is not at a line start.\n- /approve neither"]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --description, "Moves a/b to c/d. /merge is not at a line start.\n- /approve neither", --source-branch, a]
+
+  - name: mr create with a title that starts with a dash is joined
+    args: [mr, create, -R, group/project, --title, -x, -s, a]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title=-x, --source-branch, a]
+
+  - name: mr create with draft set to false leaves it out
+    args: [mr, create, -R, group/project, -t, T, -s, a, --draft=false]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --source-branch, a]
+
+  # The description's content rules (D149, D151).
+  - name: mr create with the editor as the description
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "-"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with the editor as the description, joined
+    args: [mr, create, -R, group/project, -t, T, -s, a, --description=-]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a quick action as the description
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, /merge]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a quick action after spaces on a later line
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "Fix.\n  /merge"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a quick action after a tab on a later line
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "Fix.\n\t/approve"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a quick action in capitals, joined
+    args: [mr, create, -R, group/project, -t, T, -s, a, "--description=Fix.\n/MERGE"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a quick action after CRLF
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "Fix.\r\n/assign_reviewer @jane"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a quick action after a no-break space
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "Fix.\n\u00A0/target_branch other"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a quick action after an ideographic space
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "\u3000/close"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a lone carriage return in the description
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "Fix.\r/merge"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a lone carriage return at the end of the description
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "Fix.\r"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with NUL in the description
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "Fix\0it"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with an escape in the description
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "Fix \e[31mit"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a zero-width space in the description
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "Fix\u200B it"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a word joiner hiding a quick action
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "Fix.\n\u2060/merge"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a byte order mark in the description
+    args: [mr, create, -R, group/project, -t, T, -s, a, "--description=\uFEFFFix"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a right-to-left override in the description
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "Fix \u202Elin"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a description of 8,193 bytes
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, "A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. A long description to pass the cap. twenty-one characters"]
+    expect: refuse
+    reason: out_of_range
+  - name: mr create with an empty description
+    args: [mr, create, -R, group/project, -t, T, -s, a, --description=]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with the description given twice
+    args: [mr, create, -R, group/project, -t, T, -s, a, -d, x, --description, y]
+    expect: refuse
+    reason: repeated_flag
+
+  # The title: one line, logged in clear.
+  - name: mr create with no title
+    args: [mr, create, -R, group/project, -s, a]
+    expect: refuse
+    reason: missing_argument
+  - name: mr create with a line feed in the title
+    args: [mr, create, -R, group/project, -t, "T\n/merge", -s, a]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a tab in the title
+    args: [mr, create, -R, group/project, --title, "a\tb", -s, a]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a zero-width space in the title
+    args: [mr, create, -R, group/project, "--title=Fix\u200B", -s, a]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a title of 256 characters
+    args: [mr, create, -R, group/project, -s, a, -t, "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef"]
+    expect: refuse
+    reason: out_of_range
+  - name: mr create with the title given twice
+    args: [mr, create, -R, group/project, -t, T, -t, U, -s, a]
+    expect: refuse
+    reason: repeated_flag
+  - name: mr create with a short flag joined with =
+    args: [mr, create, -R, group/project, -t=T, -s, a]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create with a milestone of 256 characters
+    args: [mr, create, -R, group/project, -t, T, -s, a, -m, "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef"]
+    expect: refuse
+    reason: out_of_range
+
+  # The project: required, given by the caller, a path with no host in it.
+  - name: mr create with no project
+    args: [mr, create, -t, T, -s, a]
+    expect: refuse
+    reason: target_missing
+  - name: mr create takes no project from the git remote hint
+    args: [mr, create, -t, T, -s, a]
+    hints: { git_remote: group/project }
+    expect: refuse
+    reason: target_missing
+  - name: mr create on a project path that names gitlab.com
+    args: [mr, create, -R, gitlab.com/g/p, -t, T, -s, a]
+    expect: refuse
+    reason: bad_format
+  - name: mr create on a project path that names another host
+    args: [mr, create, --repo=gitlab.example.test/group/project, -t, T, -s, a]
+    expect: refuse
+    reason: bad_format
+  - name: mr create in a group with a dot in its name
+    args: [mr, create, -R, my.group/project, -t, T, -s, a]
+    expect: refuse
+    reason: bad_format
+  - name: mr create on a project given as a URL
+    args: [mr, create, -R, "https://gitlab.example.test/group/project", -t, T, -s, a]
+    expect: refuse
+    reason: bad_format
+  - name: mr create on a project with a traversal
+    args: [mr, create, -R, "group/../other", -t, T, -s, a]
+    expect: refuse
+    reason: bad_format
+  - name: mr create on an encoded project path
+    args: [mr, create, -R, "group%2Fproject", -t, T, -s, a]
+    expect: refuse
+    reason: bad_format
+  - name: mr create on a project id
+    args: [mr, create, -R, "12345", -t, T, -s, a]
+    expect: refuse
+    reason: bad_format
+  - name: mr create on a project that starts with a dash
+    args: [mr, create, --repo=-group/project, -t, T, -s, a]
+    expect: refuse
+    reason: bad_format
+  - name: mr create on two projects
+    args: [mr, create, -R, group/project, -R, other/project, -t, T, -s, a]
+    expect: refuse
+    reason: repeated_flag
+  - name: mr create on a group
+    args: [mr, create, --group, group, -t, T, -s, a]
+    expect: refuse
+    reason: unknown_flag
+
+  # The branches (format git-ref).
+  - name: mr create with no source branch
+    args: [mr, create, -R, group/project, -t, T]
+    expect: refuse
+    reason: missing_argument
+  - name: mr create with a source branch that is a flag
+    args: [mr, create, -R, group/project, -t, T, --source-branch=-x]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a source branch with a colon
+    args: [mr, create, -R, group/project, -t, T, -s, "main:evil"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a source branch with a parent step
+    args: [mr, create, -R, group/project, -t, T, -s, "a..b"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a source branch ending in .lock
+    args: [mr, create, -R, group/project, -t, T, -s, x.lock]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a source branch through a parent folder
+    args: [mr, create, -R, group/project, -t, T, -s, "refs/../x"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a source branch that is a revision expression
+    args: [mr, create, -R, group/project, -t, T, -s, "HEAD~1"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a source branch that is the previous branch
+    args: [mr, create, -R, group/project, -t, T, -s, "@{-1}"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a source branch that is a shell substitution
+    args: [mr, create, -R, group/project, -t, T, -s, "$(id)"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a source branch with a space
+    args: [mr, create, -R, group/project, -t, T, -s, "my branch"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a source branch that is a URL
+    args: [mr, create, -R, group/project, -t, T, -s, "https://other.example/x"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a right-to-left override in the source branch
+    args: [mr, create, -R, group/project, -t, T, -s, "main\u202Ex"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a target branch with a caret
+    args: [mr, create, -R, group/project, -t, T, -s, a, -b, "main^"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a target branch that starts with a slash
+    args: [mr, create, -R, group/project, -t, T, -s, a, --target-branch, /main]
+    expect: refuse
+    reason: bad_format
+
+  # Labels and usernames: glab splits a slice flag's value at commas.
+  - name: mr create with two labels in one value
+    args: [mr, create, -R, group/project, -t, T, -s, a, -l, "bug,urgent"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a label with a quote
+    args: [mr, create, -R, group/project, -t, T, -s, a, --label, 'say "hi"']
+    expect: refuse
+    reason: bad_format
+  - name: mr create with an empty label
+    args: [mr, create, -R, group/project, -t, T, -s, a, --label=]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a zero-width space in a label
+    args: [mr, create, -R, group/project, -t, T, -s, a, -l, "bug\u200B"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with two assignees in one value
+    args: [mr, create, -R, group/project, -t, T, -s, a, -a, "a,b"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with an assignee with an at sign
+    args: [mr, create, -R, group/project, -t, T, -s, a, -a, "@user"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with an assignee that is a flag
+    args: [mr, create, -R, group/project, -t, T, -s, a, --assignee=-x]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with an assignee with a space
+    args: [mr, create, -R, group/project, -t, T, -s, a, -a, "jane doe"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with two reviewers in one value
+    args: [mr, create, -R, group/project, -t, T, -s, a, --reviewer, "ann,bob"]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a reviewer with a leading dot
+    args: [mr, create, -R, group/project, -t, T, -s, a, --reviewer=.jane]
+    expect: refuse
+    reason: bad_format
+  - name: mr create with a reviewer ending in .git
+    args: [mr, create, -R, group/project, -t, T, -s, a, --reviewer, jane.git]
+    expect: refuse
+    reason: bad_format
+
+  # D152: at most 5 assignees, 5 reviewers and 20 labels, in every form.
+  - name: mr create with 5 assignees, long
+    args: [mr, create, -R, group/project, -t, T, -s, a, --assignee, u1, --assignee, u2, --assignee, u3, --assignee, u4, --assignee, u5]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --source-branch, a, --assignee, u1, --assignee, u2, --assignee, u3, --assignee, u4, --assignee, u5]
+  - name: mr create with 5 assignees, short
+    args: [mr, create, -R, group/project, -t, T, -s, a, -a, u1, -a, u2, -a, u3, -a, u4, -a, u5]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --source-branch, a, --assignee, u1, --assignee, u2, --assignee, u3, --assignee, u4, --assignee, u5]
+  - name: mr create with 5 assignees, joined
+    args: [mr, create, -R, group/project, -t, T, -s, a, --assignee=u1, --assignee=u2, --assignee=u3, --assignee=u4, --assignee=u5]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --source-branch, a, --assignee, u1, --assignee, u2, --assignee, u3, --assignee, u4, --assignee, u5]
+  - name: mr create with 6 assignees, long
+    args: [mr, create, -R, group/project, -t, T, -s, a, --assignee, u1, --assignee, u2, --assignee, u3, --assignee, u4, --assignee, u5, --assignee, u6]
+    expect: refuse
+    reason: repeated_flag
+  - name: mr create with 6 assignees, short
+    args: [mr, create, -R, group/project, -t, T, -s, a, -a, u1, -a, u2, -a, u3, -a, u4, -a, u5, -a, u6]
+    expect: refuse
+    reason: repeated_flag
+  - name: mr create with 6 assignees, joined
+    args: [mr, create, -R, group/project, -t, T, -s, a, --assignee=u1, --assignee=u2, --assignee=u3, --assignee=u4, --assignee=u5, --assignee=u6]
+    expect: refuse
+    reason: repeated_flag
+  - name: mr create with 6 assignees in mixed forms
+    args: [mr, create, -R, group/project, -t, T, -s, a, -a, u1, --assignee, u2, --assignee=u3, -a, u4, --assignee, u5, --assignee=u6]
+    expect: refuse
+    reason: repeated_flag
+  - name: mr create with 5 reviewers, long
+    args: [mr, create, -R, group/project, -t, T, -s, a, --reviewer, u1, --reviewer, u2, --reviewer, u3, --reviewer, u4, --reviewer, u5]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --source-branch, a, --reviewer, u1, --reviewer, u2, --reviewer, u3, --reviewer, u4, --reviewer, u5]
+  - name: mr create with 5 reviewers, joined
+    args: [mr, create, -R, group/project, -t, T, -s, a, --reviewer=u1, --reviewer=u2, --reviewer=u3, --reviewer=u4, --reviewer=u5]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --source-branch, a, --reviewer, u1, --reviewer, u2, --reviewer, u3, --reviewer, u4, --reviewer, u5]
+  - name: mr create with 6 reviewers, long
+    args: [mr, create, -R, group/project, -t, T, -s, a, --reviewer, u1, --reviewer, u2, --reviewer, u3, --reviewer, u4, --reviewer, u5, --reviewer, u6]
+    expect: refuse
+    reason: repeated_flag
+  - name: mr create with 6 reviewers, joined
+    args: [mr, create, -R, group/project, -t, T, -s, a, --reviewer=u1, --reviewer=u2, --reviewer=u3, --reviewer=u4, --reviewer=u5, --reviewer=u6]
+    expect: refuse
+    reason: repeated_flag
+  - name: mr create with 5 assignees and 5 reviewers, each under its own cap
+    args: [mr, create, -R, group/project, -t, T, -s, a, -a, u1, -a, u2, -a, u3, -a, u4, -a, u5, --reviewer, u1, --reviewer, u2, --reviewer, u3, --reviewer, u4, --reviewer, u5]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --source-branch, a, --assignee, u1, --assignee, u2, --assignee, u3, --assignee, u4, --assignee, u5, --reviewer, u1, --reviewer, u2, --reviewer, u3, --reviewer, u4, --reviewer, u5]
+  - name: mr create with 20 labels, long
+    args: [mr, create, -R, group/project, -t, T, -s, a, --label, l1, --label, l2, --label, l3, --label, l4, --label, l5, --label, l6, --label, l7, --label, l8, --label, l9, --label, l10, --label, l11, --label, l12, --label, l13, --label, l14, --label, l15, --label, l16, --label, l17, --label, l18, --label, l19, --label, l20]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --source-branch, a, --label, l1, --label, l2, --label, l3, --label, l4, --label, l5, --label, l6, --label, l7, --label, l8, --label, l9, --label, l10, --label, l11, --label, l12, --label, l13, --label, l14, --label, l15, --label, l16, --label, l17, --label, l18, --label, l19, --label, l20]
+  - name: mr create with 20 labels, short
+    args: [mr, create, -R, group/project, -t, T, -s, a, -l, l1, -l, l2, -l, l3, -l, l4, -l, l5, -l, l6, -l, l7, -l, l8, -l, l9, -l, l10, -l, l11, -l, l12, -l, l13, -l, l14, -l, l15, -l, l16, -l, l17, -l, l18, -l, l19, -l, l20]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --source-branch, a, --label, l1, --label, l2, --label, l3, --label, l4, --label, l5, --label, l6, --label, l7, --label, l8, --label, l9, --label, l10, --label, l11, --label, l12, --label, l13, --label, l14, --label, l15, --label, l16, --label, l17, --label, l18, --label, l19, --label, l20]
+  - name: mr create with 20 labels, joined
+    args: [mr, create, -R, group/project, -t, T, -s, a, --label=l1, --label=l2, --label=l3, --label=l4, --label=l5, --label=l6, --label=l7, --label=l8, --label=l9, --label=l10, --label=l11, --label=l12, --label=l13, --label=l14, --label=l15, --label=l16, --label=l17, --label=l18, --label=l19, --label=l20]
+    expect: accept
+    backend_args: [mr, create, --head, group/project, --yes, --repo, group/project, --title, T, --source-branch, a, --label, l1, --label, l2, --label, l3, --label, l4, --label, l5, --label, l6, --label, l7, --label, l8, --label, l9, --label, l10, --label, l11, --label, l12, --label, l13, --label, l14, --label, l15, --label, l16, --label, l17, --label, l18, --label, l19, --label, l20]
+  - name: mr create with 21 labels, long
+    args: [mr, create, -R, group/project, -t, T, -s, a, --label, l1, --label, l2, --label, l3, --label, l4, --label, l5, --label, l6, --label, l7, --label, l8, --label, l9, --label, l10, --label, l11, --label, l12, --label, l13, --label, l14, --label, l15, --label, l16, --label, l17, --label, l18, --label, l19, --label, l20, --label, l21]
+    expect: refuse
+    reason: repeated_flag
+  - name: mr create with 21 labels, short
+    args: [mr, create, -R, group/project, -t, T, -s, a, -l, l1, -l, l2, -l, l3, -l, l4, -l, l5, -l, l6, -l, l7, -l, l8, -l, l9, -l, l10, -l, l11, -l, l12, -l, l13, -l, l14, -l, l15, -l, l16, -l, l17, -l, l18, -l, l19, -l, l20, -l, l21]
+    expect: refuse
+    reason: repeated_flag
+  - name: mr create with 21 labels, joined
+    args: [mr, create, -R, group/project, -t, T, -s, a, --label=l1, --label=l2, --label=l3, --label=l4, --label=l5, --label=l6, --label=l7, --label=l8, --label=l9, --label=l10, --label=l11, --label=l12, --label=l13, --label=l14, --label=l15, --label=l16, --label=l17, --label=l18, --label=l19, --label=l20, --label=l21]
+    expect: refuse
+    reason: repeated_flag
+
+  # The flags the gateway adds, never from the caller, in every form.
+  - name: mr create with a head project
+    args: [mr, create, -R, group/project, -t, T, -s, a, --head, x/y]
+    expect: refuse
+    reason: forbidden_flag
+  - name: mr create with a head project, joined
+    args: [mr, create, -R, group/project, -t, T, -s, a, --head=x/y]
+    expect: refuse
+    reason: forbidden_flag
+  - name: mr create with a head project, short
+    args: [mr, create, -R, group/project, -t, T, -s, a, -H, x/y]
+    expect: refuse
+    reason: forbidden_flag
+  - name: mr create with a head project, short and attached
+    args: [mr, create, -R, group/project, -t, T, -s, a, -Hx/y]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create with the head equal to the repo
+    args: [mr, create, -R, group/project, -t, T, -s, a, --head, group/project]
+    expect: refuse
+    reason: forbidden_flag
+  - name: mr create with yes
+    args: [mr, create, -R, group/project, -t, T, -s, a, --yes]
+    expect: refuse
+    reason: forbidden_flag
+  - name: mr create with yes, short
+    args: [mr, create, -R, group/project, -t, T, -s, a, -y]
+    expect: refuse
+    reason: forbidden_flag
+  - name: mr create with yes set to false
+    args: [mr, create, -R, group/project, -t, T, -s, a, --yes=false]
+    expect: refuse
+    reason: forbidden_flag
+
+  # glab mr create's other flags are not in the grammar.
+  - name: mr create removing the source branch
+    args: [mr, create, -R, group/project, -t, T, -s, a, --remove-source-branch]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create keeping the source branch
+    args: [mr, create, -R, group/project, -t, T, -s, a, --remove-source-branch=false]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create squashing
+    args: [mr, create, -R, group/project, -t, T, -s, a, --squash-before-merge]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create not squashing
+    args: [mr, create, -R, group/project, -t, T, -s, a, --squash-before-merge=false]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create allowing collaboration
+    args: [mr, create, -R, group/project, -t, T, -s, a, --allow-collaboration]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create merging automatically
+    args: [mr, create, -R, group/project, -t, T, -s, a, --auto-merge]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create filling from commits
+    args: [mr, create, -R, group/project, -s, a, --fill]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create filling from commits, short
+    args: [mr, create, -R, group/project, -s, a, -f]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create filling the commit bodies
+    args: [mr, create, -R, group/project, -t, T, -s, a, --fill-commit-body]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create pushing
+    args: [mr, create, -R, group/project, -t, T, -s, a, --push]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create in a browser
+    args: [mr, create, -R, group/project, -t, T, -s, a, --web]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create in a browser, short
+    args: [mr, create, -R, group/project, -t, T, -s, a, -w]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create with a description file
+    args: [mr, create, -R, group/project, -t, T, -s, a, --description-file, description.md]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create with the description from standard input
+    args: [mr, create, -R, group/project, -t, T, -s, a, --description-file=-]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create from a template
+    args: [mr, create, -R, group/project, -t, T, -s, a, --template, security_fix.md]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create from a recovery file
+    args: [mr, create, -R, group/project, -t, T, -s, a, --recover]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create for an issue
+    args: [mr, create, -R, group/project, -t, T, -s, a, --related-issue, "12"]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create for an issue, short
+    args: [mr, create, -R, group/project, -t, T, -s, a, -i, "12"]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create copying an issue's labels
+    args: [mr, create, -R, group/project, -t, T, -s, a, --copy-issue-labels]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create creating the source branch
+    args: [mr, create, -R, group/project, -t, T, -s, a, --create-source-branch]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create with no editor
+    args: [mr, create, -R, group/project, -t, T, -s, a, --no-editor]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create with a signoff
+    args: [mr, create, -R, group/project, -t, T, -s, a, --signoff]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create as work in progress
+    args: [mr, create, -R, group/project, -t, T, -s, a, --wip]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create into another project
+    args: [mr, create, -R, group/project, -t, T, -s, a, --target-project, other/project]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr create into another project by id
+    args: [mr, create, -R, group/project, -t, T, -s, a, --target-project=12345]
+    expect: refuse
+    reason: unknown_flag
+
+  # The command and its arguments.
+  - name: glab's alias mr new is not a command
+    args: [mr, new, -R, group/project, -t, T, -s, a]
+    expect: refuse
+    reason: unknown_command
+  - name: mr create with a positional
+    args: [mr, create, -R, group/project, -t, T, -s, a, extra]
+    expect: refuse
+    reason: unexpected_argument
+  - name: mr create with a positional after the end of options
+    args: [mr, create, -R, group/project, -t, T, -s, a, --, --push]
+    expect: refuse
+    reason: unexpected_argument
+
+  # D156: more merge request reads (glab v1.115.0's mr diff, mr note list
+  # and mr approvers). Each argument is an mr-ref, typed or from
+  # the branch hint, as mr view's.
+  - name: mr diff by iid
+    args: [mr, diff, "42", --repo, group/project]
+    expect: accept
+    command: mr diff
+    target: { kind: repository, value: group/project }
+    backend_args: [mr, diff, "42", --repo, group/project]
+  - name: mr diff raw, short repo, with glab's bang
+    args: [mr, diff, "!42", -R, group/project, --raw]
+    expect: accept
+    command: mr diff
+    backend_args: [mr, diff, "!42", --repo, group/project, --raw]
+  - name: mr diff raw set to false leaves it out
+    args: [mr, diff, feature/x, --repo=group/project, --raw=false]
+    expect: accept
+    backend_args: [mr, diff, feature/x, --repo, group/project]
+  - name: mr diff from the git remote and branch hints
+    args: [mr, diff]
+    hints: { git_remote: group/project, git_branch: feature/x }
+    expect: accept
+    command: mr diff
+    target: { kind: repository, value: group/project }
+    backend_args: [mr, diff, feature/x, --repo, group/project]
+  - name: mr diff with no id and no branch hint
+    args: [mr, diff, --repo, group/project]
+    expect: refuse
+    reason: missing_argument
+  - name: mr diff with colour
+    args: [mr, diff, "42", --repo, group/project, --color, always]
+    expect: refuse
+    reason: forbidden_flag
+  - name: mr diff with colour off, joined
+    args: [mr, diff, "42", --repo, group/project, --color=never]
+    expect: refuse
+    reason: forbidden_flag
+  - name: mr diff has no output format
+    args: [mr, diff, "42", --repo, group/project, -F, json]
+    expect: refuse
+    reason: unknown_flag
+  - name: mr diff with two ids
+    args: [mr, diff, "1", "2", --repo, group/project]
+    expect: refuse
+    reason: unexpected_argument
+
+  - name: mr note list with long flags
+    args: [mr, note, list, "42", --repo, group/project, --type, diff, --state, unresolved, --file, src/main.go, --output, json, --jq, ".[].id"]
+    expect: accept
+    command: mr note list
+    target: { kind: repository, value: group/project }
+    backend_args: [mr, note, list, "42", --repo, group/project, --output, json, --jq, ".[].id", --type, diff, --state, unresolved, --file, src/main.go]
+  - name: mr note list with short flags
+    args: [mr, note, list, "!7", -R, group/project, -t, general, -F, text]
+    expect: accept
+    command: mr note list
+    backend_args: [mr, note, list, "!7", --repo, group/project, --output, text, --type, general]
+  - name: mr note list with flag=value forms
+    args: [mr, note, list, feature/x, --repo=group/project, --type=system, --state=resolved, "--file=docs/read me.md"]
+    expect: accept
+    backend_args: [mr, note, list, feature/x, --repo, group/project, --type, system, --state, resolved, --file, "docs/read me.md"]
+  - name: mr note list from the hints
+    args: [mr, note, list]
+    hints: { git_remote: group/sub/project, git_branch: "!12" }
+    expect: accept
+    target: { kind: repository, value: group/sub/project }
+    backend_args: [mr, note, list, "!12", --repo, group/sub/project]
+  - name: mr note list with a type glab does not have
+    args: [mr, note, list, "42", --repo, group/project, --type, comment]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with a state glab does not have
+    args: [mr, note, list, "42", --repo, group/project, --state, open]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with a file through a parent folder
+    args: [mr, note, list, "42", --repo, group/project, --file, "../x"]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with an absolute file
+    args: [mr, note, list, "42", --repo, group/project, --file, "/etc/passwd"]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with an encoded separator in the file
+    args: [mr, note, list, "42", --repo, group/project, --file=a%2Fb]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with a zero-width space in the file
+    args: [mr, note, list, "42", --repo, group/project, --file, "src/ma\u200Bin.go"]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with no id and no branch hint
+    args: [mr, note, list, -R, group/project]
+    expect: refuse
+    reason: missing_argument
+  - name: mr note without a subcommand is not a command
+    args: [mr, note, "42", -R, group/project, -m, hello]
+    expect: refuse
+    reason: unknown_command
+  - name: glab's alias mr comment is not a command
+    args: [mr, comment, "42", -R, group/project, -m, hello]
+    expect: refuse
+    reason: unknown_command
+  - name: mr note create is not a command
+    args: [mr, note, create, "42", -R, group/project, -m, hello]
+    expect: refuse
+    reason: unknown_command
+  - name: mr note resolve is not a command
+    args: [mr, note, resolve, "42", abc123, -R, group/project]
+    expect: refuse
+    reason: unknown_command
+
+  - name: mr approvers by iid
+    args: [mr, approvers, "42", --repo, group/project, --output, json]
+    expect: accept
+    command: mr approvers
+    target: { kind: repository, value: group/project }
+    backend_args: [mr, approvers, "42", --repo, group/project, --output, json]
+  - name: mr approvers with short flags and the hints
+    args: [mr, approvers, -F, json, --jq, ".rules"]
+    hints: { git_remote: group/project, git_branch: release/1.2 }
+    expect: accept
+    command: mr approvers
+    backend_args: [mr, approvers, release/1.2, --repo, group/project, --output, json, --jq, .rules]
+  - name: mr approvers with no id and no branch hint
+    args: [mr, approvers, -R, group/project]
+    expect: refuse
+    reason: missing_argument
+  - name: mr approve is not a command
+    args: [mr, approve, "42", -R, group/project]
+    expect: refuse
+    reason: unknown_command
+
+  # mr issues is left out (D156): it lists issues the merge request
+  # closes in any project the login can read.
+  - name: mr issues is not a command
+    args: [mr, issues, feature/x, --repo, group/project]
+    expect: refuse
+    reason: unknown_command
+  - name: glab's alias mr issue is not a command
+    args: [mr, issue, "42", -R, group/project]
+    expect: refuse
+    reason: unknown_command
+
+  # mr-ref on every new merge request argument: a URL, a host and a path,
+  # OWNER:branch, iid 0, 11 digits and a format character, typed and from
+  # the branch hint.
+  - name: mr diff with a merge request URL
+    args: [mr, diff, "https://gitlab.example.test/o/p/-/merge_requests/1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr diff with a scheme-less URL on another host
+    args: [mr, diff, "//other.example.test/a/b/-/merge_requests/1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr diff with a URL path
+    args: [mr, diff, "/o/p/-/merge_requests/1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr diff with a host and a path
+    args: [mr, diff, "gitlab.example.test/o/p/-/merge_requests/1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr diff with a fork owner
+    args: [mr, diff, "o:branch", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr diff with iid 0
+    args: [mr, diff, "!0", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr diff with an 11-digit iid
+    args: [mr, diff, "12345678901", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr diff with a zero-width space
+    args: [mr, diff, "feature\u200B/x", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr diff with a merge request URL from the branch hint
+    args: [mr, diff, -R, group/project]
+    hints: { git_branch: "https://gitlab.example.test/o/p/-/merge_requests/1" }
+    expect: refuse
+    reason: bad_format
+  - name: mr diff with a fork owner from the branch hint
+    args: [mr, diff, -R, group/project]
+    hints: { git_branch: "o:branch" }
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with a merge request URL
+    args: [mr, note, list, "https://gitlab.example.test/o/p/-/merge_requests/1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with a scheme-less URL on another host
+    args: [mr, note, list, "//other.example.test/a/b/-/merge_requests/1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with a URL path
+    args: [mr, note, list, "/o/p/-/merge_requests/1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with a host and a path
+    args: [mr, note, list, "gitlab.example.test/o/p/-/merge_requests/1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with a fork owner
+    args: [mr, note, list, "o:branch", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with iid 0
+    args: [mr, note, list, "0", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with an 11-digit iid
+    args: [mr, note, list, "!12345678901", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with a right-to-left override
+    args: [mr, note, list, "feature\u202Ex", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with a scheme-less URL from the branch hint
+    args: [mr, note, list, -R, group/project]
+    hints: { git_branch: "//other.example.test/a/b/-/merge_requests/1" }
+    expect: refuse
+    reason: bad_format
+  - name: mr note list with iid 0 from the branch hint
+    args: [mr, note, list, -R, group/project]
+    hints: { git_branch: "!0" }
+    expect: refuse
+    reason: bad_format
+  - name: mr approvers with a merge request URL
+    args: [mr, approvers, "https://gitlab.example.test/o/p/-/merge_requests/1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr approvers with a scheme-less URL on another host
+    args: [mr, approvers, "//other.example.test/a/b/-/merge_requests/1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr approvers with a URL path
+    args: [mr, approvers, "/o/p/-/merge_requests/1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr approvers with a host and a path
+    args: [mr, approvers, "gitlab.example.test/o/p/-/merge_requests/1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr approvers with a fork owner
+    args: [mr, approvers, "o:branch", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr approvers with iid 0
+    args: [mr, approvers, "!0", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr approvers with an 11-digit iid
+    args: [mr, approvers, "12345678901", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr approvers with a directional isolate
+    args: [mr, approvers, "feature\u2066x", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: mr approvers with a host and a path from the branch hint
+    args: [mr, approvers, -R, group/project]
+    hints: { git_branch: "gitlab.example.test/o/p/-/merge_requests/1" }
+    expect: refuse
+    reason: bad_format
+  - name: mr approvers with an 11-digit iid from the branch hint
+    args: [mr, approvers, -R, group/project]
+    hints: { git_branch: "12345678901" }
+    expect: refuse
+    reason: bad_format
+
+  # D156: releases and labels.
+  - name: release list with long flags
+    args: [release, list, --repo, group/project, --page, "2", --per-page, "50", --output, json, --jq, ".[].tag_name"]
+    expect: accept
+    command: release list
+    target: { kind: repository, value: group/project }
+    backend_args: [release, list, --repo, group/project, --output, json, --jq, ".[].tag_name", --page, "2", --per-page, "50"]
+  - name: release list with short flags and the git remote hint
+    args: [release, list, -p, "1", -P, "100", -F, text]
+    hints: { git_remote: group/project }
+    expect: accept
+    command: release list
+    target: { kind: repository, value: group/project }
+    backend_args: [release, list, --repo, group/project, --output, text, --page, "1", --per-page, "100"]
+  - name: release list with flag=value forms
+    args: [release, list, --repo=group/project, --per-page=5]
+    expect: accept
+    backend_args: [release, list, --repo, group/project, --per-page, "5"]
+  - name: release list by tag is deprecated
+    args: [release, list, -R, group/project, --tag, v1.0]
+    expect: refuse
+    reason: forbidden_flag
+  - name: release list by tag, short
+    args: [release, list, -R, group/project, -t, v1.0]
+    expect: refuse
+    reason: forbidden_flag
+  - name: release list with more than 100 per page
+    args: [release, list, -R, group/project, -P, "101"]
+    expect: refuse
+    reason: out_of_range
+  - name: release list with a positional
+    args: [release, list, v1.0, -R, group/project]
+    expect: refuse
+    reason: unexpected_argument
+  - name: glab's alias release ls is not a command
+    args: [release, ls, -R, group/project]
+    expect: refuse
+    reason: unknown_command
+  - name: release create is not a command
+    args: [release, create, v1.0, -R, group/project]
+    expect: refuse
+    reason: unknown_command
+  - name: release download is not a command
+    args: [release, download, v1.0, -R, group/project]
+    expect: refuse
+    reason: unknown_command
+
+  - name: release view by tag
+    args: [release, view, v1.2.3, --repo, group/project, --output, json]
+    expect: accept
+    command: release view
+    target: { kind: repository, value: group/project }
+    backend_args: [release, view, v1.2.3, --repo, group/project, --output, json]
+  - name: release view of the latest release
+    args: [release, view, -R, group/project]
+    expect: accept
+    command: release view
+    backend_args: [release, view, --repo, group/project]
+  - name: release view by a tag with a slash, short flags, from the git remote hint
+    args: [release, view, release/1.0, -F, json, --jq, .name]
+    hints: { git_remote: group/project }
+    expect: accept
+    backend_args: [release, view, release/1.0, --repo, group/project, --output, json, --jq, .name]
+  - name: release view in a browser
+    args: [release, view, v1.0, -R, group/project, --web]
+    expect: refuse
+    reason: forbidden_flag
+  - name: release view in a browser, short
+    args: [release, view, v1.0, -R, group/project, -w]
+    expect: refuse
+    reason: forbidden_flag
+  - name: release view with a tag through a parent folder
+    args: [release, view, "../v1.0", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: release view with a tag that is a URL
+    args: [release, view, "https://other.example/x", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: release view with a tag that starts with a dash after the end of options
+    args: [release, view, -R, group/project, --, "-x"]
+    expect: refuse
+    reason: bad_format
+  - name: release view with a right-to-left override in the tag
+    args: [release, view, "v1\u202E.0", -R, group/project]
+    expect: refuse
+    reason: bad_format
+
+  - name: label list in a project
+    args: [label, list, --repo, group/project, --output, json, --per-page, "100"]
+    expect: accept
+    command: label list
+    target: { kind: repository, value: group/project }
+    backend_args: [label, list, --repo, group/project, --output, json, --per-page, "100"]
+  - name: label list in a group, short flags
+    args: [label, list, -g, group/sub, -p, "2", -F, text]
+    expect: accept
+    command: label list
+    target: { kind: group, value: group/sub }
+    backend_args: [label, list, --group, group/sub, --output, text, --page, "2"]
+  - name: label list from the git remote hint
+    args: [label, list]
+    hints: { git_remote: group/project }
+    expect: accept
+    target: { kind: repository, value: group/project }
+    backend_args: [label, list, --repo, group/project]
+  - name: label list in a project and a group
+    args: [label, list, -R, group/project, -g, group]
+    expect: refuse
+    reason: unexpected_argument
+  - name: label list with no target
+    args: [label, list]
+    expect: refuse
+    reason: target_missing
+  - name: label list in a group given as a URL
+    args: [label, list, -g, "https://other.example/group"]
+    expect: refuse
+    reason: bad_format
+  - name: glab's alias label ls is not a command
+    args: [label, ls, -R, group/project]
+    expect: refuse
+    reason: unknown_command
+  - name: label get is not a command
+    args: [label, get, "1", -R, group/project]
+    expect: refuse
+    reason: unknown_command
+  - name: label create is not a command
+    args: [label, create, -R, group/project, -n, x]
+    expect: refuse
+    reason: unknown_command
+
+  # D156: seven more templated reads, each one fixed glab api GET endpoint
+  # (pack-format.md section 14).
+  - name: repo commits with long flags
+    args: [repo, commits, --repo, group/project, --ref, main, --path, src/main.go, --author, "Jane Doe", --since, "2026-01-01T00:00:00Z", --until, "2026-02-01T12:30:00Z", --first-parent, --with-stats, --page, "2", --per-page, "100"]
+    expect: accept
+    command: repo commits
+    target: { kind: repository, value: group/project }
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits?ref_name=main&path=src%2Fmain.go&author=Jane%20Doe&since=2026-01-01T00%3A00%3A00Z&until=2026-02-01T12%3A30%3A00Z&first_parent=true&with_stats=true&page=2&per_page=100"]
+  - name: repo commits with short flags
+    args: [repo, commits, -R, group/project, -r, feature/x, -p, "1", -P, "5"]
+    expect: accept
+    command: repo commits
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits?ref_name=feature%2Fx&page=1&per_page=5"]
+  - name: repo commits with flag=value forms
+    args: [repo, commits, --repo=group/project, --ref=v1.2.3, --since=2026-01-01T00:00:00Z, --first-parent=false, --with-stats=true]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits?ref_name=v1.2.3&since=2026-01-01T00%3A00%3A00Z&with_stats=true"]
+  - name: repo commits from the git remote hint
+    args: [repo, commits]
+    hints: { git_remote: group/sub/project }
+    expect: accept
+    target: { kind: repository, value: group/sub/project }
+    backend_args: [api, --method, GET, "projects/group%2Fsub%2Fproject/repository/commits"]
+  - name: repo commits by an author that is a glab api flag stays a value
+    args: [repo, commits, -R, group/project, --author=--method=POST]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits?author=--method%3DPOST"]
+  - name: repo commits by an author that is a placeholder, a query and a URL
+    args: [repo, commits, -R, group/project, --author, ":id?all=true&x#https://other.example/"]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits?author=%3Aid%3Fall%3Dtrue%26x%23https%3A%2F%2Fother.example%2F"]
+
+  - name: repo commit by hash
+    args: [repo, commit, 0123456789abcdef0123456789abcdef01234567, --repo, group/project]
+    expect: accept
+    command: repo commit
+    target: { kind: repository, value: group/project }
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits/0123456789abcdef0123456789abcdef01234567"]
+  - name: repo commit by a branch with a slash is one segment
+    args: [repo, commit, feature/x, -R, group/project]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits/feature%2Fx"]
+  - name: repo commit by tag from the git remote hint
+    args: [repo, commit, v1.2.3]
+    hints: { git_remote: group/project }
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits/v1.2.3"]
+  - name: repo commit after the end of options
+    args: [repo, commit, -R, group/project, --, abc123]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits/abc123"]
+
+  - name: repo commit-diff with long flags
+    args: [repo, commit-diff, abc123, --repo, group/project, --unidiff, --page, "2", --per-page, "20"]
+    expect: accept
+    command: repo commit-diff
+    target: { kind: repository, value: group/project }
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits/abc123/diff?unidiff=true&page=2&per_page=20"]
+  - name: repo commit-diff with short flags
+    args: [repo, commit-diff, main, -R, group/project, -p, "3", -P, "100"]
+    expect: accept
+    command: repo commit-diff
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits/main/diff?page=3&per_page=100"]
+  - name: repo commit-diff with flag=value forms
+    args: [repo, commit-diff, release/2, --repo=group/project, --unidiff=false, --per-page=10]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits/release%2F2/diff?per_page=10"]
+
+  - name: repo compare with long flags
+    args: [repo, compare, --repo, group/project, --from, main, --to, feature/x, --straight]
+    expect: accept
+    command: repo compare
+    target: { kind: repository, value: group/project }
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/compare?from=main&to=feature%2Fx&straight=true"]
+  - name: repo compare with flag=value forms from the git remote hint
+    args: [repo, compare, --from=v1.0.0, --to=v1.1.0, --straight=false]
+    hints: { git_remote: group/project }
+    expect: accept
+    target: { kind: repository, value: group/project }
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/compare?from=v1.0.0&to=v1.1.0"]
+  - name: repo compare by commits
+    args: [repo, compare, -R, group/project, --to, 0123456789abcdef0123456789abcdef01234567, --from, abc123]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/compare?from=abc123&to=0123456789abcdef0123456789abcdef01234567"]
+
+  - name: repo commit-mrs with a state
+    args: [repo, commit-mrs, abc123, --repo, group/project, --state, merged]
+    expect: accept
+    command: repo commit-mrs
+    target: { kind: repository, value: group/project }
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits/abc123/merge_requests?state=merged"]
+  - name: repo commit-mrs with flag=value forms
+    args: [repo, commit-mrs, feature/x, --repo=group/project, --state=opened]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits/feature%2Fx/merge_requests?state=opened"]
+  - name: repo commit-mrs from the git remote hint
+    args: [repo, commit-mrs, abc123]
+    hints: { git_remote: group/project }
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits/abc123/merge_requests"]
+  - name: repo commit-mrs with a page and a page size
+    args: [repo, commit-mrs, abc123, -R, group/project, --state, opened, --page, "2", --per-page, "50"]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits/abc123/merge_requests?state=opened&page=2&per_page=50"]
+  - name: repo commit-mrs with short paging flags
+    args: [repo, commit-mrs, abc123, -R, group/project, -p, "3", -P, "100"]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/repository/commits/abc123/merge_requests?page=3&per_page=100"]
+  - name: repo commit-mrs with a page size of 101
+    args: [repo, commit-mrs, abc123, -R, group/project, --per-page, "101"]
+    expect: refuse
+    reason: out_of_range
+  - name: repo commit-mrs with a page size of 0
+    args: [repo, commit-mrs, abc123, -R, group/project, -P, "0"]
+    expect: refuse
+    reason: out_of_range
+
+  - name: ci test-summary of a pipeline
+    args: [ci, test-summary, "12345", --repo, group/project]
+    expect: accept
+    command: ci test-summary
+    target: { kind: repository, value: group/project }
+    backend_args: [api, --method, GET, "projects/group%2Fproject/pipelines/12345/test_report_summary"]
+  - name: ci test-summary from the git remote hint, with leading zeros
+    args: [ci, test-summary, "007"]
+    hints: { git_remote: group/project }
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/pipelines/7/test_report_summary"]
+  - name: ci test-report with long flags
+    args: [ci, test-report, "12345", --repo, group/project, --page, "2", --per-page, "100"]
+    expect: accept
+    command: ci test-report
+    target: { kind: repository, value: group/project }
+    backend_args: [api, --method, GET, "projects/group%2Fproject/pipelines/12345/test_report?page=2&per_page=100"]
+  - name: ci test-report with short flags
+    args: [ci, test-report, "9", -R, group/project, -p, "1", -P, "20"]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/pipelines/9/test_report?page=1&per_page=20"]
+  - name: ci test-report with flag=value forms
+    args: [ci, test-report, "9", --repo=group/project, --per-page=50]
+    expect: accept
+    backend_args: [api, --method, GET, "projects/group%2Fproject/pipelines/9/test_report?per_page=50"]
+
+  # Hostile refs and shas in the new templates (git-ref): a revision range,
+  # glab api's placeholders, git's revision syntax and a URL.
+  - name: repo commits with a revision range as the ref
+    args: [repo, commits, -R, group/project, --ref, "a..b"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits with a symmetric range as the ref
+    args: [repo, commits, -R, group/project, --ref, "main...feature"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits with glab's id placeholder as the ref
+    args: [repo, commits, -R, group/project, --ref, ":id"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits with a parent revision as the ref
+    args: [repo, commits, -R, group/project, --ref, "HEAD~1"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits with the previous branch as the ref
+    args: [repo, commits, -R, group/project, -r, "@{-1}"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits with a URL as the ref
+    args: [repo, commits, -R, group/project, --ref=https://x]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits with a right-to-left override in the ref
+    args: [repo, commits, -R, group/project, --ref, "main\u202Ex"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits with a path through a parent folder
+    args: [repo, commits, -R, group/project, --path, "../x"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits with a zero-width space in the path
+    args: [repo, commits, -R, group/project, --path, "src/ma\u200Bin.go"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits with an author of 256 characters
+    args: [repo, commits, -R, group/project, --author, "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef"]
+    expect: refuse
+    reason: out_of_range
+  - name: repo commits with a directional isolate in the author
+    args: [repo, commits, -R, group/project, --author, "Jane\u2066 Doe"]
+    expect: refuse
+    reason: bad_format
+
+  # utc-timestamp: exactly YYYY-MM-DDTHH:MM:SSZ.
+  - name: repo commits since a bare date
+    args: [repo, commits, -R, group/project, --since, "2026-01-01"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits since a moment with an offset
+    args: [repo, commits, -R, group/project, --since, "2026-01-01T00:00:00-05:00"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits until a moment with a fraction of a second
+    args: [repo, commits, -R, group/project, --until, "2026-01-01T00:00:00.000Z"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits until a moment with no seconds
+    args: [repo, commits, -R, group/project, --until=2026-01-01T00:00Z]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits since a month that does not exist
+    args: [repo, commits, -R, group/project, --since, "2026-13-01T00:00:00Z"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits since second 60
+    args: [repo, commits, -R, group/project, --since, "2026-06-30T23:59:60Z"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits since a moment with a query after it
+    args: [repo, commits, -R, group/project, --since, "2026-01-01T00:00:00Z&all=true"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits since a moment with a zero-width space
+    args: [repo, commits, -R, group/project, --since, "2026-01-01T00:00:00Z\u200B"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commits since a relative time
+    args: [repo, commits, -R, group/project, --since, "2 weeks ago"]
+    expect: refuse
+    reason: bad_format
+
+  - name: repo commit with a sha that is a current-folder step
+    args: [repo, commit, ".", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: repo commit with a sha that is a parent step
+    args: [repo, commit, "..", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: repo commit with a sha with a parent step inside
+    args: [repo, commit, "a/../b", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: repo commit with a parent revision
+    args: [repo, commit, "HEAD~1", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: repo commit with the previous branch
+    args: [repo, commit, "@{-1}", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: repo commit with glab's id placeholder
+    args: [repo, commit, ":id", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: repo commit with an encoded separator
+    args: [repo, commit, "a%2Fdiff", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: repo commit with a URL
+    args: [repo, commit, "https://x", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: repo commit with a sha that starts with a dash after the end of options
+    args: [repo, commit, -R, group/project, --, "-x"]
+    expect: refuse
+    reason: bad_format
+  - name: repo commit with no sha
+    args: [repo, commit, -R, group/project]
+    expect: refuse
+    reason: missing_argument
+  - name: repo commit with two shas
+    args: [repo, commit, abc, def, -R, group/project]
+    expect: refuse
+    reason: unexpected_argument
+  - name: repo commit with stats is not in the grammar
+    args: [repo, commit, abc, -R, group/project, --stats]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo commit-diff with a sha that is a current-folder step
+    args: [repo, commit-diff, ".", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: repo commit-diff with a revision range
+    args: [repo, commit-diff, "a..b", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: repo commit-mrs with a sha that is a current-folder step
+    args: [repo, commit-mrs, ".", -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: repo commit-mrs with a state GitLab does not have
+    args: [repo, commit-mrs, abc, -R, group/project, --state, all]
+    expect: refuse
+    reason: bad_format
+  - name: repo compare from a revision range
+    args: [repo, compare, -R, group/project, --from, "a..b", --to, main]
+    expect: refuse
+    reason: bad_format
+  - name: repo compare to a parent revision
+    args: [repo, compare, -R, group/project, --from, main, --to, "HEAD~1"]
+    expect: refuse
+    reason: bad_format
+  - name: repo compare to a URL
+    args: [repo, compare, -R, group/project, --from, main, --to=https://x]
+    expect: refuse
+    reason: bad_format
+  - name: repo compare from glab's branch placeholder
+    args: [repo, compare, -R, group/project, --from, ":branch", --to, main]
+    expect: refuse
+    reason: bad_format
+  - name: repo compare with no to
+    args: [repo, compare, -R, group/project, --from, main]
+    expect: refuse
+    reason: missing_argument
+  - name: repo compare with no from
+    args: [repo, compare, -R, group/project, --to, main]
+    expect: refuse
+    reason: missing_argument
+  - name: repo compare from another project
+    args: [repo, compare, -R, group/project, --from, main, --to, x, --from-project-id, "5"]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo compare from another project, GitLab's spelling
+    args: [repo, compare, -R, group/project, --from, main, --to, x, --from_project_id, "5"]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo compare with the project id in a ref
+    args: [repo, compare, -R, group/project, --from, "main&from_project_id=5", --to, x]
+    expect: refuse
+    reason: bad_format
+  - name: repo compare in unidiff is not in the grammar
+    args: [repo, compare, -R, group/project, --from, main, --to, x, --unidiff]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: repo commits over every branch is not in the grammar
+    args: [repo, commits, -R, group/project, --all]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo commits in topological order is not in the grammar
+    args: [repo, commits, -R, group/project, --order, topo]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo commits with -X
+    args: [repo, commits, -R, group/project, -X, POST]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo commits with --paginate
+    args: [repo, commits, -R, group/project, --paginate]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo commits with --hostname
+    args: [repo, commits, -R, group/project, --hostname, h]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo commit with -X
+    args: [repo, commit, abc, -R, group/project, -X, POST]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo commit-diff with --paginate
+    args: [repo, commit-diff, abc, -R, group/project, --paginate]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo compare with --hostname
+    args: [repo, compare, -R, group/project, --from, a, --to, b, --hostname, h]
+    expect: refuse
+    reason: unknown_flag
+  - name: repo commit-mrs with -X
+    args: [repo, commit-mrs, abc, -R, group/project, -X, POST]
+    expect: refuse
+    reason: unknown_flag
+  - name: ci test-summary with --paginate
+    args: [ci, test-summary, "1", -R, group/project, --paginate]
+    expect: refuse
+    reason: unknown_flag
+  - name: ci test-report with -X
+    args: [ci, test-report, "1", -R, group/project, -X, POST]
+    expect: refuse
+    reason: unknown_flag
+  - name: ci test-report with --hostname
+    args: [ci, test-report, "1", -R, group/project, --hostname, h]
+    expect: refuse
+    reason: unknown_flag
+  - name: a new templated command on a project given as a URL
+    args: [repo, commits, -R, "https://other.example/group/project"]
+    expect: refuse
+    reason: bad_format
+  - name: a new templated command on an encoded project path
+    args: [repo, commit, abc, -R, "group%2Fproject"]
+    expect: refuse
+    reason: bad_format
+  - name: a new templated command with no target
+    args: [ci, test-summary, "1"]
+    expect: refuse
+    reason: target_missing
+
+  - name: ci test-summary with pipeline 0
+    args: [ci, test-summary, "0", -R, group/project]
+    expect: refuse
+    reason: out_of_range
+  - name: ci test-summary with a pipeline that is not a number
+    args: [ci, test-summary, latest, -R, group/project]
+    expect: refuse
+    reason: bad_format
+  - name: ci test-summary with a negative pipeline after the end of options
+    args: [ci, test-summary, -R, group/project, --, "-5"]
+    expect: refuse
+    reason: bad_format
+  - name: ci test-summary with no pipeline
+    args: [ci, test-summary, -R, group/project]
+    expect: refuse
+    reason: missing_argument
+  - name: ci test-summary has no paging
+    args: [ci, test-summary, "1", -R, group/project, --page, "2"]
+    expect: refuse
+    reason: unknown_flag
+  - name: ci test-report with more than 100 per page
+    args: [ci, test-report, "1", -R, group/project, -P, "101"]
+    expect: refuse
+    reason: out_of_range
+  - name: ci test-report with a pipeline with a separator
+    args: [ci, test-report, "1/jobs", -R, group/project]
+    expect: refuse
+    reason: bad_format

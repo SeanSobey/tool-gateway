@@ -1,0 +1,32 @@
+# tg policy.yaml, the policy file of older cores (schema tg-policy/v0).
+#
+# Policy now lives in the database and is managed with tg admin policy,
+# tg admin whitelist and tg admin command. This file is read once: copy it to
+# policy.yaml in the state folder (next to config.yaml) before a core starts,
+# and the first start that sees it imports it into your individual tenant as
+# that tenant's policy version 1. Each command pattern becomes an allow rule,
+# each target pattern a whitelist entry of the tenant, and the read commands the
+# patterns cover are marked reviewed and enabled for the tenant. From then on
+# the file is ignored, and can be removed.
+#
+# Patterns:
+# - commands: an exact command path ("mr list"), or whole words ending in " *"
+#   ("mr *" covers "mr list" and "mr note list", not "mr").
+# - targets: per target kind of the pack, exact paths ("group/project"), or
+#   whole segments ending in "/*" ("group/*" covers "group/a" and "group/a/b",
+#   not "group" or "group-evil/a"). Matching is case-sensitive.
+# - After the import the whitelist is per tenant, pack and target kind. So that
+#   the import never widens what the file allowed, a pack is imported only when
+#   every entry of it lists the same target patterns; any other pack is not
+#   imported at all (the notice names it) and its rules are written with
+#   tg admin policy rule add and tg admin whitelist add.
+# - Loading is strict: an unknown field, a bad pattern, or a pack or target kind
+#   that is not loaded stops the first start until the file is fixed or removed.
+schema: tg-policy/v0
+allow:
+  - name: gitlab-reads
+    pack: glab
+    commands: ["mr list", "mr view", "ci status", "repo view"]
+    targets:
+      repository: ["example-group/example-project", "example-group/tools/*"]
+      group: ["example-group"]

@@ -1,0 +1,105 @@
+# tg configuration. Copy to config.yaml in the state folder:
+#   Windows: %LOCALAPPDATA%\tg\config.yaml
+#   Linux:   $XDG_STATE_HOME/tg/config.yaml, or ~/.local/state/tg/config.yaml
+#   or $TG_HOME/config.yaml when TG_HOME is set.
+# Loading is strict: an unknown field is an error. The core reads this file when
+# it starts; restart the core (tg core stop) after changing it.
+schema: tg-config/v0
+
+# The folder that holds the packs. A relative path is relative to this file's
+# folder. Point it at the repository's packs folder, with forward slashes.
+packs_dir: C:/path/to/tool-gateway/packs
+
+# Stop the core after this long with no requests and nothing in flight.
+idle_timeout: 15m
+
+# How long a request waits for a free slot under a pack's concurrency limit
+# before it is refused with exit code 122. From 0s to 1m.
+queue_wait: 2s
+
+# Connections are no longer kept here: they belong to a tenant, in the
+# database. Add the GitLab one to your own tenant with:
+#   tg admin connection add --pack glab --host gitlab.example.test --reason "my GitLab login"
+# An older config.yaml that still lists connections is imported once;
+# remove the field afterwards.
+
+# Policy is not kept here either: it is in the database, per platform and tenant
+# (tg admin policy show). An old policy.yaml beside this file is imported once
+# on the first start that sees it, then ignored.
+
+# Where the MCP servers of MCP packs are installed on this machine, and the version
+# installed in each folder. The core starts the server named in the pack's pack.yaml
+# (for example node with the entry script) from that folder, one process per
+# connection, when a command needs it. A connection pins the version given here. An MCP
+# pack with no entry is loaded, and its commands are refused with a message saying so.
+# Credentials are not kept here: a connection names a credential reference
+# (tg admin credential add), whose secrets are in the Windows Credential Manager or an
+# env file.
+# mcp_servers:
+#   example-mcp:
+#     dir: C:/path/to/example-mcp-server     # holds dist/index.js
+#     version: 1.0.0
+
+# The folders env files may be in (decision D60). An env_file credential
+# reference (tg admin credential add --provider env_file --file PATH) must name a file
+# inside one of these folders, by its real path: a link or junction that leads out of
+# the folder is refused, and so are network (\\host\share), device and relative paths.
+# Checked when the reference is created and again before every read. With none listed,
+# no env file can be used. List only folders whose every key each tenant administrator
+# of this core may use: they choose the host a connection sends its key to.
+# credentials:
+#   env_file_dirs:
+#     - C:/path/to/mcp-servers
+
+# Programs the core starts packs with (decision D61). java is the JDK's own
+# java.exe (java on Linux), for a pack with a Java launch form (rd): an absolute, local,
+# plain path, with forward slashes or backslashes; no network, device or relative path.
+# It must be the real executable, not a .bat or .cmd shim or a script (the core refuses
+# those when it starts). The core runs it as java -cp <the CLI's jars> <main class>
+# <arguments> and nothing else: no other JVM switch, and JAVA_TOOL_OPTIONS,
+# _JAVA_OPTIONS, JDK_JAVA_OPTIONS, CLASSPATH and JAVA_HOME never reach it.
+# runtimes:
+#   java: C:/Program Files/Java/jdk-24/bin/java.exe
+
+# The admin UI (tg ui). Optional. brand_dir names a folder whose brand.css, brand.json and
+# images (.svg, .png, .webp, .ico, in the folder itself, not in subfolders) the core serves
+# at /brand/ in place of the neutral brand the UI ships with. A relative path is relative to
+# this file's folder. When the folder is missing or cannot be read, the core logs one tg:
+# warning and serves the UI's own brand.
+# ui:
+#   brand_dir: C:/path/to/brand
+
+# The tool store. lock_file names tools.lock.yaml, the reviewed list of backend
+# versions this gateway may install (absolute, or relative to this file's folder); the
+# repository's examples/tools.lock.yaml shows the format. tg tools sync installs what it
+# lists for this machine into tools/<pack>/<version>/<platform>/ in the state folder, and
+# a connection then pins one with tg admin connection update --backend-version. With no
+# lock_file there are no store versions. A lock file with a mistake stops the core from
+# starting, naming the line. download_timeout bounds one download (default 10m);
+# max_download_mib one archive (default 512) and max_unpacked_mib what it unpacks to
+# (default 2048). Downloads use https only, the system's certificates and HTTPS_PROXY.
+# tools:
+#   lock_file: C:/path/to/tool-gateway/tools.lock.yaml
+#   download_timeout: 10m
+#   max_download_mib: 512
+#   max_unpacked_mib: 2048
+
+# Ship the execution log and the audit trail to an OpenTelemetry endpoint (D103 to D110):
+# an OpenTelemetry Collector, or Loki's OTLP endpoint (path /otlp/v1/logs). Off when absent.
+# endpoint is the full URL: https, or http to a loopback address only. Headers are named
+# here with a credential reference: an env file in a folder credentials.env_file_dirs lists
+# and the variable in it. A header's value is never written in this file. ca_file adds CA
+# certificates (PEM) to the system's, for a private CA or a TLS-inspecting network. The
+# first start sends no history; after that nothing is lost while the endpoint is down.
+# Free-form values (queries) leave as a length and an HMAC only. OTEL_* environment
+# variables change nothing. tg admin export status shows where it stands.
+# export:
+#   otlp:
+#     endpoint: https://otel-collector.example.test/v1/logs
+#     headers:
+#       Authorization: {env_file: "C:/path/to/mcp-servers/otlp.env", variable: OTLP_AUTH}
+#     ca_file: C:/path/to/collector-ca.pem
+#     deployment_environment: dev
+#     batch_size: 100      # rows per request, 1 to 1000
+#     interval: 10s        # how often new rows are looked for, 1s to 1h
+#     timeout: 10s         # one request, 1s to 2m

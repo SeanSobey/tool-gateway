@@ -1,0 +1,25 @@
+# What the image build may read from the repository (the context is the repository root;
+# BuildKit reads <Dockerfile>.dockerignore beside docker/Dockerfile). Everything is left
+# out, then only what the Dockerfile copies is let back in.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!packs/
+!ui/
+!docker/entrypoint.sh
+!docker/tools.lock.yaml
+
+# Never: installed or built output, local registry settings, local secrets.
+ui/node_modules/
+ui/dist/
+ui/.npmrc
+ui/coverage/
+internal/webui/dist/
+**/.env
+**/.env.*
+**/*.local
+**/config.yaml
+**/.npmrc
+**/secrets/

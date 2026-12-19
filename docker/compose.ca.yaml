@@ -1,0 +1,11 @@
+# Adds a TLS-inspecting network's CA certificate(s) to the core's trust (local Docker
+# mode). Use it with the main file:
+#   docker compose -f compose.yaml -f compose.ca.yaml up -d
+#   TG_CA_DIR  a folder holding the CA as PEM files (*.pem or *.crt), mounted read-only
+# At every start the entrypoint adds each certificate to the bundle Go and Node read and
+# to Java's truststore; the image itself never holds it. docker/README.md says how to
+# export the CA on Windows and Linux.
+services:
+  core:
+    volumes:
+      - ${TG_CA_DIR:?set TG_CA_DIR to the folder holding your CA PEM file}:/run/tg-ca:ro

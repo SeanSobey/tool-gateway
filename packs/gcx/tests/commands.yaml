@@ -1,0 +1,243 @@
+# Sample commands for the gcx pack and what the gateway must do with each.
+# `args` is what the agent typed after `tg gcx`. Uids and queries are invented.
+# Whether a datasource is on the whitelist is policy, not grammar: the core's
+# tests (TestGcxPackOnTheFake) cover a uid outside it.
+schema: tg-pack-tests/v0
+pack: gcx
+grammar: grammar/1.x.yaml
+
+cases:
+  - name: PromQL query with long flags
+    args: [metrics, query, "rate(http_requests_total[5m])", --datasource, prom-uid1, --since, 1h, --output, json]
+    expect: accept
+    command: metrics query
+    target: { kind: datasource, value: prom-uid1 }
+    backend_args: [metrics, query, "rate(http_requests_total[5m])", --datasource, prom-uid1, --since, 1h, --output, json]
+
+  - name: short flags are normalised to long ones
+    args: [metrics, query, up, -d, prom-uid1, -o, json]
+    expect: accept
+    backend_args: [metrics, query, up, --datasource, prom-uid1, --output, json]
+
+  - name: flag=value form
+    args: [logs, query, '{app="api"} |= "error"', --datasource=loki_uid, --limit=20, --from=now-1h]
+    expect: accept
+    command: logs query
+    target: { kind: datasource, value: loki_uid }
+    backend_args: [logs, query, '{app="api"} |= "error"', --datasource, loki_uid, --from, now-1h, --limit, "20"]
+
+  - name: a time that starts with a dash is passed as flag=value
+    args: [metrics, query, up, -d, prom-uid1, --from, "-1h"]
+    expect: accept
+    backend_args: [metrics, query, up, --datasource, prom-uid1, --from=-1h]
+
+  - name: series selectors are repeatable free-form values
+    args: [metrics, labels, -d, prom-uid1, --match, '{job="api"}', --match, '{job="web"}']
+    expect: accept
+    backend_args: [metrics, labels, --datasource, prom-uid1, --match, '{job="api"}', --match, '{job="web"}']
+
+  - name: loki stream series
+    args: [logs, series, -d, loki_uid, -M, '{namespace="qa1"}']
+    expect: accept
+    backend_args: [logs, series, --datasource, loki_uid, --match, '{namespace="qa1"}']
+
+  - name: metric LogQL query
+    args: [logs, metrics, 'sum(count_over_time({app="api"}[5m]))', -d, loki_uid, --since, 30m]
+    expect: accept
+    backend_args: [logs, metrics, 'sum(count_over_time({app="api"}[5m]))', --datasource, loki_uid, --since, 30m]
+
+  - name: a datasource by its uid argument
+    args: [datasources, get, prom-uid1, -o, json]
+    expect: accept
+    target: { kind: datasource, value: prom-uid1 }
+    backend_args: [datasources, get, prom-uid1, --output, json]
+
+  - name: the datasource list names no target
+    args: [datasources, list, --type, prometheus, --limit, "50"]
+    expect: accept
+    command: datasources list
+    backend_args: [datasources, list, --limit, "50", --type, prometheus]
+
+  - name: list names with a bound
+    args: [metrics, list-names, -d, prom-uid1, --prefix, http_, --limit, "100"]
+    expect: accept
+    backend_args: [metrics, list-names, --datasource, prom-uid1, --limit, "100", --prefix, http_]
+
+  # A query is one free-form value (D49): it can never become a flag.
+  - name: a query that starts with a dash is read as the flag it names
+    args: [metrics, query, "--context=other", -d, prom-uid1]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: a query that starts with a dash and names no flag
+    args: [metrics, query, "-up", -d, prom-uid1]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: a query after a double dash that looks like a flag
+    args: [metrics, query, -d, prom-uid1, --, "--config=x.yaml"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a query after a double dash is a plain argument
+    args: [logs, query, -d, loki_uid, --, '{app="api"}']
+    expect: accept
+    backend_args: [logs, query, '{app="api"}', --datasource, loki_uid]
+
+  # Targets. A query must name its datasource: gcx would otherwise use the
+  # default datasource of a config context.
+  - name: a query without a datasource
+    args: [metrics, query, up]
+    expect: refuse
+    reason: target_missing
+
+  - name: a log query without a datasource
+    args: [logs, query, '{app="api"}']
+    expect: refuse
+    reason: target_missing
+
+  - name: health of every datasource is not offered
+    args: [datasources, health]
+    expect: refuse
+    reason: missing_argument
+
+  - name: a datasource given as a URL
+    args: [metrics, query, up, -d, "https://grafana.example.test/api/datasources/1"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a datasource name with spaces is not a uid
+    args: [metrics, query, up, -d, "Prometheus prod"]
+    expect: refuse
+    reason: bad_format
+
+  - name: a datasource uid that is too long
+    args: [metrics, query, up, -d, abcdefghijklmnopqrstuvwxyz0123456789ABCDEF]
+    expect: refuse
+    reason: bad_format
+
+  - name: datasource given twice
+    args: [metrics, query, up, -d, prom-uid1, --datasource, other-uid]
+    expect: refuse
+    reason: repeated_flag
+
+  # Server switches and other forbidden flags.
+  - name: another context is forbidden
+    args: [metrics, query, up, -d, prom-uid1, --context, prod]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: another config file is forbidden
+    args: [datasources, list, --config, other.yaml]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: logging raw credentials is forbidden
+    args: [metrics, query, up, -d, prom-uid1, --insecure-log-http-payload]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: verbose logging is forbidden
+    args: [metrics, query, up, -d, prom-uid1, -v]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: jq could read the environment
+    args: [datasources, list, --jq, "$ENV"]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: opening a browser is forbidden
+    args: [metrics, query, up, -d, prom-uid1, --open]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: opening drilldown is forbidden
+    args: [logs, query, '{app="api"}', -d, loki_uid, --open-drilldown]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: the expression flag is forbidden
+    args: [metrics, query, -d, prom-uid1, --expr, up]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: bypassing the cost guard is forbidden
+    args: [logs, query, '{app="api"}', -d, loki_uid, --force]
+    expect: refuse
+    reason: forbidden_flag
+
+  - name: health of every datasource of a type is forbidden
+    args: [datasources, health, prom-uid1, --type, prometheus]
+    expect: refuse
+    reason: forbidden_flag
+
+  # Limits.
+  - name: an unbounded log query is refused
+    args: [logs, query, '{app="api"}', -d, loki_uid, --limit, "0"]
+    expect: refuse
+    reason: out_of_range
+
+  - name: all metric names is refused
+    args: [metrics, list-names, -d, prom-uid1, --limit, "0"]
+    expect: refuse
+    reason: out_of_range
+
+  # Commands left out of the grammar.
+  - name: free-form HTTP is not in the grammar
+    args: [api, /api/health]
+    expect: refuse
+    reason: unknown_command
+
+  - name: a write is not in the grammar
+    args: [datasources, delete, prom-uid1]
+    expect: refuse
+    reason: unknown_command
+
+  - name: pushing resources is not in the grammar
+    args: [resources, push, ./dashboards]
+    expect: refuse
+    reason: unknown_command
+
+  - name: signing in is not in the grammar
+    args: [login, --server, https://other.example.test]
+    expect: refuse
+    reason: unknown_command
+
+  - name: dashboards have no target and are left out
+    args: [dashboards, list]
+    expect: refuse
+    reason: unknown_command
+
+  - name: a second query is refused
+    args: [metrics, query, up, down, -d, prom-uid1]
+    expect: refuse
+    reason: unexpected_argument
+
+  - name: bundled short flags are refused
+    args: [metrics, query, up, -do, prom-uid1]
+    expect: refuse
+    reason: unknown_flag
+
+  - name: an unknown output format
+    args: [metrics, query, up, -d, prom-uid1, -o, go-template]
+    expect: refuse
+    reason: bad_format
+
+  # The login comes from the connection's credential reference (basic auth
+  # or a token), never from a flag.
+  - name: a token flag is not in the grammar
+    args: [metrics, query, "up", -d, prom-uid-1, --token, x]
+    expect: refuse
+    reason: unknown_flag
+
+  # D95: an invisible bidirectional formatting character is refused in any
+  # value, a free-form query included.
+  - name: a right-to-left override in a query
+    args: [metrics, query, "up\u202E", -d, prom-uid1]
+    expect: refuse
+    reason: bad_format
+  - name: a directional isolate in a log query
+    args: [logs, query, "{app=\"api\"} |= \"err\u2067\"", -d, loki-uid1]
+    expect: refuse
+    reason: bad_format

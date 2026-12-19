@@ -1,0 +1,9 @@
+.form-dialog{display:grid;gap:14px}
+.form-summary{display:grid;gap:6px}
+.form-fields{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.form-fields>.field.grow,.form-fields>.span-2{grid-column:1 / -1}
+@media (max-width:560px){.form-fields{grid-template-columns:minmax(0,1fr)}}
+.form-actions{justify-content:flex-end}
+.btn.primary.danger{background:var(--crit-ink);border-color:var(--crit-ink)}
+.btn.primary.danger:hover{background:var(--crit);box-shadow:0 0 0 1px rgba(204,58,31,.3),0 6px 20px rgba(204,58,31,.22)}
+.input.mono{font-family:var(--mono);font-size:13px}

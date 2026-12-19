@@ -1,0 +1,2 @@
+/* The OS account (a SID on Windows) is secondary: shortened, the whole value on hover and in the DOM. */
+.people-account{display:inline-block;max-width:24ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}

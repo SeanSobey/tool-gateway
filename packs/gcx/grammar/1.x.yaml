@@ -1,0 +1,289 @@
+# Grammar for gcx 1.x. Format: docs/pack-format.md (tg-grammar/v0).
+# Drafted with `tg packs generate --from gcx` from listing/gcx-1.9.1-help.json
+# (gcx commands -o json --flat plus --help text, captured from gcx
+# 1.9.1), then curated. The listing has no read or write marker: each command
+# here was stated a read from its help text.
+# Only what is listed here is accepted. Everything else is refused.
+#
+# Left out on purpose:
+#   - gcx api: free-form HTTP to any Grafana path, any method (D50).
+#   - every write: datasources create|update|delete, dashboards create|update|
+#     delete, alert ... create|update|delete, resources push|pull|edit|delete,
+#     annotations, scim, dev, adaptive metrics and logs changes.
+#   - sign-in and configuration: login, signup, setup, config set|unset|
+#     use-context|edit|view, which handle tokens or switch servers.
+#   - reads with no target the whitelist could check: dashboards, alert rules
+#     and groups, resources get|search. They reach every dashboard or rule of
+#     the server; a dashboard or folder target kind would be needed first.
+#   - datasources prometheus|loki ...: the same reads as metrics and logs.
+#   - datasources query: one command for every datasource type, with Pinot
+#     and Pyroscope options; metrics and logs cover Prometheus and Loki.
+#   - 621 commands that gcx marks Grafana Cloud only.
+#
+# The server is the connection (GRAFANA_SERVER): --context and --config are
+# forbidden on every command. The datasource is the target of every command
+# that queries one, and a query command must name it (-d): gcx would
+# otherwise use datasources.prometheus or datasources.loki from a config.
+# PromQL, LogQL and series selectors are free-form (D49, D50): the gateway
+# does not parse them, so enabling a query command allows any query the
+# login may run on a whitelisted datasource.
+# --jq is forbidden: gcx's jq can read the process environment ($ENV),
+# which holds the connection's password.
+schema: tg-grammar/v0
+pack: gcx
+versions: ">=1.9.1 <2.0.0"
+
+shared_flags:
+  datasource:
+    long: --datasource
+    short: -d
+    type: string
+    format: grafana-uid
+    target: datasource
+  config:
+    long: --config
+    type: string
+    forbidden: Reads a local config file, which can name another server; the server comes from the connection.
+  context:
+    long: --context
+    type: string
+    forbidden: Switches to another context and so another server; the server comes from the connection.
+  insecure_log_http_payload:
+    long: --insecure-log-http-payload
+    type: bool
+    forbidden: Logs raw credentials, tokens and cookies.
+  verbose:
+    long: --verbose
+    short: -v
+    type: bool
+    forbidden: Verbose logs can carry request details (with --insecure-log-http-payload, credentials).
+  agent:
+    long: --agent
+    type: bool
+  no_color:
+    long: --no-color
+    type: bool
+  no_truncate:
+    long: --no-truncate
+    type: bool
+  json:
+    long: --json
+    type: string
+    max_length: 500
+  jq:
+    long: --jq
+    type: string
+    forbidden: gcx's jq can read the process environment ($ENV), which holds the connection's credential; use --json to pick fields.
+  from:
+    long: --from
+    type: string
+    max_length: 64
+  to:
+    long: --to
+    type: string
+    max_length: 64
+  since:
+    long: --since
+    type: string
+    max_length: 32
+  step:
+    long: --step
+    type: string
+    max_length: 32
+  error_on_empty:
+    long: --error-on-empty
+    type: bool
+  share_link:
+    long: --share-link
+    type: bool
+  drilldown_link:
+    long: --drilldown-link
+    type: bool
+  open:
+    long: --open
+    type: bool
+    forbidden: Opens a browser.
+  open_drilldown:
+    long: --open-drilldown
+    type: bool
+    forbidden: Opens a browser.
+  expr:
+    long: --expr
+    type: string
+    forbidden: Give the expression as the argument.
+  force:
+    long: --force
+    type: bool
+    forbidden: Bypasses the cost guardrail.
+  output_list:
+    long: --output
+    short: -o
+    type: enum
+    values: [agents, json, table, yaml]
+
+commands:
+  # No target: lists the server's datasources (names, types, uids and their
+  # in-cluster addresses) whatever the whitelists say, so an agent can find
+  # the uids it may query.
+  - path: datasources list
+    summary: List the server's datasources and their uids (not limited by the whitelist).
+    operation: read
+    risk: low
+    target: {required: false, from: []}
+    use: [config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq, output_list]
+    flags:
+      - { long: --limit, type: int, min: 1, max: 1000 }
+      - { long: --name, type: string, max_length: 200 }
+      - { long: --type, short: -t, type: string, max_length: 100 }
+
+  - path: datasources get
+    summary: Show one datasource by uid.
+    operation: read
+    risk: low
+    target: {required: true, from: [argument:uid]}
+    arguments:
+      - { name: uid, type: string, required: true, format: grafana-uid, target: datasource }
+    use: [config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq]
+    flags:
+      - { long: --output, short: -o, type: enum, values: [agents, json, text, yaml] }
+
+  # gcx checks every datasource without a uid; the uid is required here.
+  - path: datasources health
+    summary: Check the health of one datasource by uid.
+    operation: read
+    risk: low
+    target: {required: true, from: [argument:uid]}
+    arguments:
+      - { name: uid, type: string, required: true, format: grafana-uid, target: datasource }
+    use: [config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq, output_list]
+    flags:
+      - { long: --type, short: -t, type: string, forbidden: Checks every datasource of a type; name one uid. }
+
+  # Free-form (D49): the PromQL is not parsed.
+  - path: metrics query
+    summary: "Run a PromQL query on one Prometheus datasource. Free-form: any query the login may run."
+    operation: read
+    risk: high
+    free_form: true
+    target: {required: true, from: [flag:datasource]}
+    arguments:
+      - { name: expr, type: string, required: true, max_length: 4000, free_form: true }
+    use: [datasource, config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq,
+          from, to, since, step, error_on_empty, share_link, drilldown_link, open, open_drilldown, expr]
+    flags:
+      - { long: --time, type: string, max_length: 64 }
+      - { long: --output, short: -o, type: enum, values: [agents, csv, graph, json, table, wide, yaml] }
+
+  - path: metrics labels
+    summary: List the label names, or one label's values, of one Prometheus datasource.
+    operation: read
+    risk: medium
+    free_form: true
+    target: {required: true, from: [flag:datasource]}
+    use: [datasource, config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq, output_list]
+    flags:
+      - { long: --label, short: -l, type: string, max_length: 200 }
+      - { long: --metric, type: string, max_length: 200 }
+      - { long: --match, type: string, repeatable: true, max_length: 4000, free_form: true }
+
+  - path: metrics series
+    summary: List the series that match selectors on one Prometheus datasource.
+    operation: read
+    risk: medium
+    free_form: true
+    target: {required: true, from: [flag:datasource]}
+    arguments:
+      - { name: selector, type: string, required: false, max_length: 4000, free_form: true }
+    use: [datasource, config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq, output_list,
+          from, to, since]
+    flags:
+      - { long: --match, type: string, repeatable: true, max_length: 4000, free_form: true }
+
+  - path: metrics metadata
+    summary: Show metric metadata (type, help, unit) of one Prometheus datasource.
+    operation: read
+    risk: low
+    target: {required: true, from: [flag:datasource]}
+    use: [datasource, config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq, output_list]
+    flags:
+      - { long: --metric, short: -m, type: string, max_length: 200 }
+
+  # gcx returns all names with --limit 0; the grammar refuses 0.
+  - path: metrics list-names
+    summary: List metric names of one Prometheus datasource.
+    operation: read
+    risk: low
+    free_form: true
+    target: {required: true, from: [flag:datasource]}
+    use: [datasource, config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq, output_list]
+    flags:
+      - { long: --limit, type: int, min: 1, max: 10000 }
+      - { long: --contains, type: string, max_length: 200 }
+      - { long: --prefix, type: string, max_length: 200 }
+      - { long: --suffix, type: string, max_length: 200 }
+      - { long: --match, type: string, repeatable: true, max_length: 4000, free_form: true }
+
+  # Free-form (D49): the LogQL is not parsed. Log lines can hold client data.
+  # gcx returns 50 lines without --limit; --limit 0 (Loki's own default) is
+  # refused by the grammar, and the self-hosted Grafana has no cost guard.
+  - path: logs query
+    summary: "Run a LogQL query on one Loki datasource and return log lines. Free-form: any query the login may run."
+    operation: read
+    risk: high
+    free_form: true
+    target: {required: true, from: [flag:datasource]}
+    arguments:
+      - { name: expr, type: string, required: true, max_length: 4000, free_form: true }
+    use: [datasource, config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq,
+          from, to, since, step, error_on_empty, share_link, drilldown_link, open, open_drilldown, expr, force]
+    flags:
+      - { long: --limit, type: int, min: 1, max: 5000 }
+      - { long: --output, short: -o, type: enum, values: [agents, csv, graph, json, raw, table, wide, yaml] }
+
+  - path: logs labels
+    summary: List the label names, or one label's values, of one Loki datasource.
+    operation: read
+    risk: medium
+    free_form: true
+    target: {required: true, from: [flag:datasource]}
+    use: [datasource, config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq, output_list]
+    flags:
+      - { long: --label, short: -l, type: string, max_length: 200 }
+      - { long: --query, short: -q, type: string, max_length: 4000, free_form: true }
+
+  - path: logs series
+    summary: List the log streams that match stream selectors on one Loki datasource.
+    operation: read
+    risk: medium
+    free_form: true
+    target: {required: true, from: [flag:datasource]}
+    use: [datasource, config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq, output_list]
+    flags:
+      - { long: --match, short: -M, type: string, repeatable: true, max_length: 4000, free_form: true }
+
+  # Free-form (D49): a metric LogQL query returns numbers, not lines.
+  - path: logs metrics
+    summary: "Run a metric LogQL query on one Loki datasource. Free-form: any query the login may run."
+    operation: read
+    risk: high
+    free_form: true
+    target: {required: true, from: [flag:datasource]}
+    arguments:
+      - { name: expr, type: string, required: true, max_length: 4000, free_form: true }
+    use: [datasource, config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq,
+          from, to, since, step, error_on_empty, share_link, open, expr, force]
+    flags:
+      - { long: --output, short: -o, type: enum, values: [agents, csv, graph, json, table, wide, yaml] }
+
+  - path: logs query-patterns
+    summary: "Find recurring log patterns for a LogQL selector on one Loki datasource. Free-form: any query the login may run."
+    operation: read
+    risk: high
+    free_form: true
+    target: {required: true, from: [flag:datasource]}
+    arguments:
+      - { name: expr, type: string, required: true, max_length: 4000, free_form: true }
+    use: [datasource, config, context, insecure_log_http_payload, verbose, agent, no_color, no_truncate, json, jq,
+          from, to, since, step, expr]
+    flags:
+      - { long: --output, short: -o, type: enum, values: [agents, json, table, wide, yaml] }

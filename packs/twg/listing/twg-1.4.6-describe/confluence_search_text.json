@@ -1,0 +1,50 @@
+{
+  "type": "describe_batch",
+  "ver": 1,
+  "detail": "compact",
+  "count": 1,
+  "results": [
+    {
+      "target": "confluence search text",
+      "ok": true,
+      "record": {
+        "cmd": "twg confluence search text",
+        "desc": "Search recent Confluence pages and blog posts with natural text",
+        "args": [
+          "[text...]"
+        ],
+        "opts": [
+          "--limit <limit> =\"25\" — Maximum number of results to return (default: 25)",
+          "--updated-since <updatedSince> — Filter natural text searches by lastmodified",
+          "--excerpt — Include matched text excerpts in results",
+          "--query <query> — Natural-language text search; builds safe recent-page/blog CQL",
+          "--cursor <cursor> — Opaque pagination cursor from a previous response's nextCursor",
+          "--since <since> — Alias for --updated-since on natural text searches",
+          "--created-since <createdSince> — Filter natural text searches by created date"
+        ],
+        "required": [
+          "query text (text)"
+        ],
+        "rules": [
+          "Use `confluence search text` for natural text. Use `confluence search query --cql` only for explicit CQL."
+        ],
+        "example": "twg confluence search text \"launch plan\" --updated-since 7d --site hello",
+        "output": {
+          "primary": "data.results",
+          "fields": [
+            "request.query",
+            "request.cql",
+            "request.limit",
+            "request.cursor",
+            "data.results.entityType",
+            "data.results.content.id",
+            "data.results.content.title",
+            "data.results.content.type"
+          ],
+          "summary": "auto",
+          "view": "@compact"
+        }
+      }
+    }
+  ]
+}

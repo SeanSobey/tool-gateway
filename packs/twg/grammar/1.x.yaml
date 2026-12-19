@@ -1,0 +1,225 @@
+# Grammar for twg 1.x. Format: docs/pack-format.md (tg-grammar/v0).
+# Drafted with `tg packs generate --from twg` from listing/twg-1.4.6-help-map.json
+# and listing/twg-1.4.6-describe/ (captured from twg 1.4.6), then
+# curated. The help map marks writes with "*"; every command here is plain
+# (a read) in it.
+# Only what is listed here is accepted. Everything else is refused.
+# Every value that could name another site is refused: --cloud-id, inline
+# GraphQL variables or input JSON, access links, and URLs or ARIs as ids
+# (the id formats take keys and numbers only).
+# The site is every command's target; each command also says which
+# secondary target it acts in (a Jira project or a Confluence space, D56)
+# and where that comes from, from: [] when it can never name one.
+schema: tg-grammar/v0
+pack: twg
+versions: ">=1.4.6 <2.0.0"
+
+shared_flags:
+  site:
+    long: --site
+    short: -s
+    type: string
+    format: atlassian-site
+    target: site
+  output:
+    long: --output
+    short: -o
+    type: enum
+    values: [text, json, jsonl]
+  output_summary:
+    long: --output-summary
+    type: enum
+    values: [none, stats, auto, inline]
+  select:
+    long: --select
+    type: string
+    max_length: 500
+  agent_fields:
+    long: --agent-fields
+    type: string
+    max_length: 500
+  output_file:
+    long: --output-file
+    type: string
+    # D51 for sf applies here too: a local file the core may not share.
+    forbidden: Writes a local file.
+  variables_json:
+    long: --variables-json
+    type: string
+    forbidden: Inline GraphQL variables could change what is read, the site included; the gateway does not look inside them.
+
+commands:
+  - path: jira workitem get
+    summary: Show one Jira work item (issue) by key or number.
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:site]
+      # The project is the key part of an issue key (PROJ-123 names PROJ).
+      # An issue number names no project: Jira would have to be asked.
+      secondary:
+        kind: project
+        from: [argument:id]
+    arguments:
+      - { name: id, type: string, required: true, format: jira-issue, target: project }
+    use: [site, output, output_summary, select, agent_fields, output_file, variables_json]
+    flags:
+      - { long: --fields, type: string, max_length: 1000 }
+      - { long: --field, type: string, max_length: 200, repeatable: true }
+      - { long: --comments, type: bool }
+      - { long: --remote-links, type: bool }
+      - { long: --full, type: bool }
+      - { long: --strict, type: bool }
+      - { long: --id, type: string, forbidden: Give one issue key as the argument. }
+      - { long: --issue-id, type: string, forbidden: Give one issue key as the argument. }
+      - { long: --key, type: string, forbidden: Give one issue key as the argument. }
+
+  - path: jira workitem search
+    summary: Search Jira work items by text, most recently updated first.
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:site]
+      # Searches every project the login can see: it names none.
+      secondary:
+        kind: project
+        from: []
+    arguments:
+      - { name: text, type: string, required: true, max_length: 500 }
+    use: [site, output, output_summary, select, agent_fields, output_file]
+    flags:
+      - { long: --fields, type: string, max_length: 1000 }
+      - { long: --limit, type: int, min: 1, max: 100 }
+      - { long: --first, type: int, min: 1, max: 100 }
+      - { long: --after, type: string, max_length: 500 }
+
+  # Free-form (D49): the gateway does not parse the JQL. Enabling this
+  # command allows any JQL query the login can run on a whitelisted site, in
+  # any project the login can see.
+  - path: jira workitem query
+    summary: "Run a JQL query. Free-form: any query the login may run."
+    operation: read
+    risk: high
+    free_form: true
+    target:
+      required: true
+      from: [flag:site]
+      # The JQL is never parsed (D49): the command names no project.
+      secondary:
+        kind: project
+        from: []
+    arguments:
+      - { name: jql, type: string, required: true, max_length: 4000, free_form: true }
+    use: [site, output, output_summary, select, agent_fields, output_file, variables_json]
+    flags:
+      - { long: --fields, type: string, max_length: 1000 }
+      - { long: --limit, type: int, min: 1, max: 100 }
+      - { long: --first, type: int, min: 1, max: 100 }
+      - { long: --after, type: string, max_length: 500 }
+      - { long: --jql, type: string, forbidden: Give the JQL as the argument. }
+      - long: --cloud-id
+        type: string
+        forbidden: Names another site; the site is the target and comes from --site.
+      - long: --issue-search-input
+        type: string
+        forbidden: Inline JSON could carry another query or site; the gateway does not look inside it.
+      - long: --save-jqlto-user-history
+        type: string
+        forbidden: Writes to the user's search history.
+
+  - path: confluence content get
+    summary: Show one Confluence page or other content by id.
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:site]
+      # A content id does not say its space, and the gateway never asks
+      # Confluence: the command names no space.
+      secondary:
+        kind: space
+        from: []
+    arguments:
+      - { name: id, type: string, required: true, format: confluence-id }
+    use: [site, output, output_summary, select, agent_fields, output_file]
+    flags:
+      - { long: --detail, type: enum, values: [summary, ai_summary, full] }
+      - { long: --format, type: string, max_length: 20 }
+      - { long: --include-metadata, type: bool }
+      - { long: --body-only, type: bool }
+      - { long: --draft, type: bool }
+      - { long: --section, type: string, max_length: 200, repeatable: true }
+      - { long: --id, type: string, forbidden: Give the content id as the argument. }
+      - long: --access-link
+        type: string
+        forbidden: A full link could name another site.
+
+  - path: confluence content list
+    summary: List the content of one Confluence space.
+    operation: read
+    risk: low
+    target:
+      required: true
+      from: [flag:site]
+      # twg requires --space here (listing: "--space <space> (required)").
+      secondary:
+        kind: space
+        required: true
+        from: [flag:space]
+    use: [site, output, output_summary, select, agent_fields, output_file]
+    flags:
+      - { long: --space, type: string, format: confluence-space, target: space }
+      - long: --content-type
+        type: enum
+        values: [page, live_doc, blogpost, whiteboard, database, embed, smart_link, folder, slide]
+      - { long: --status, type: enum, values: [current, archived] }
+      - { long: --limit, type: int, min: 1, max: 250 }
+      - { long: --cursor, type: string, max_length: 500 }
+
+  # Free-form (D49): the gateway does not parse the CQL. Enabling this
+  # command allows any CQL query the login can run on a whitelisted site, in
+  # any space the login can see.
+  - path: confluence search query
+    summary: "Run a CQL search. Free-form: any query the login may run."
+    operation: read
+    risk: high
+    free_form: true
+    target:
+      required: true
+      from: [flag:site]
+      # The CQL is never parsed (D49): the command names no space.
+      secondary:
+        kind: space
+        from: []
+    arguments:
+      - { name: cql, type: string, required: true, max_length: 4000, free_form: true }
+    use: [site, output, output_summary, select, agent_fields, output_file]
+    flags:
+      - { long: --limit, type: int, min: 1, max: 250 }
+      - { long: --excerpt, type: bool }
+      - { long: --cursor, type: string, max_length: 500 }
+      - { long: --cql, type: string, forbidden: Give the CQL as the argument. }
+
+  - path: confluence search text
+    summary: Search Confluence pages and blog posts by text.
+    operation: read
+    risk: medium
+    target:
+      required: true
+      from: [flag:site]
+      # Searches every space the login can see: it names none.
+      secondary:
+        kind: space
+        from: []
+    arguments:
+      - { name: text, type: string, required: true, max_length: 500 }
+    use: [site, output, output_summary, select, agent_fields, output_file]
+    flags:
+      - { long: --limit, type: int, min: 1, max: 250 }
+      - { long: --updated-since, type: string, max_length: 40 }
+      - { long: --created-since, type: string, max_length: 40 }
+      - { long: --excerpt, type: bool }
+      - { long: --cursor, type: string, max_length: 500 }
+      - { long: --query, type: string, forbidden: Give the text as the argument. }
